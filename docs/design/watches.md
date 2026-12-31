@@ -113,6 +113,41 @@ project's night work ran for hours, and two wakes of other threads, due since 05
 
 Harness: `python scripts/test_scheduler_tasks.py`
 
+## The owner's schedules
+
+What the page Settings shows and changes (`bot/engine/schedules.py`, the taps in
+`bot/discord/app_schedules.py`). Only rows without a `label` and without a `resume_thread`:
+a nudge is put back out of `config/nudges.json` at every start, so it can only be seen, and a
+wake belongs to its session.
+
+- **What an earlier version does not know is in a key of its own** (`schedules`, next to
+  `forum_projects`), by the id of the row: a pause, a clock time, how the last run went, which
+  device made it. A field on the row would be dropped by an older version.
+- **A pause switches the row off in the store as well**, so an older version leaves it alone
+  too. Going on counts from now and never catches up. One that was meant for one moment, and
+  that moment is over, asks for a new one.
+- **A clock time is a row of a day or a week**, `is_recurring` with 86400 or 604800, so an older
+  version falls back to an interval. The next time is worked out from the weekdays and the
+  wall clock in the owner's zone, never by adding 24 hours: that walks an hour with summer
+  time. The record is what counts, and at every start it sets the row right.
+  `recalculate_next_runs` leaves these rows alone.
+- **A time that was missed because the bot was away** runs once when that was less than 12 hours
+  ago, and else waits for the next one. A row the brake holds stays due.
+- **Run now** is something the owner asked for: the brake does not hold it, it always tells
+  how it went, and while a restart waits it follows `runner.holds` like any tap. It leaves
+  the times of the row alone, except that a row that was due already is settled by it, or the
+  same work would run twice. Two at once is refused.
+- **A run now that a restart cut off** is said in the list and does not start by itself.
+- **"Run again" on the notice of a failed one is the same call.** It is offered as long as the
+  row exists, also for a paused one, and the notice goes when a run went well and not at the tap.
+- **The text goes past the secret door before it is kept**, and one with something like a key in
+  it is refused whole.
+- **Read only means the edit tools are closed.** The shell stays open for the owner, as in every
+  session in explore mode, so the app says "It may read, not change files" and no more.
+- `/schedule` keeps taking the active project, and its `at` stays UTC.
+
+Harness: `python scripts/test_schedules.py`, `python scripts/test_app_schedules.py`
+
 ### A job on this machine: one background call first, a watch for the rest
 
 A job started with the Bash tool's `run_in_background` needs no watch. Measured

@@ -14,10 +14,13 @@ import { useDealtWith } from "./lib/shown";
 import { NewVersionContext, useNewVersion } from "./lib/version";
 import { SidebarContext, useSidebar, useWide } from "./lib/wide";
 import { AccountsScreen } from "./screens/accounts";
+import { AddScreen } from "./screens/add";
 import { AskScreen, NewScreen } from "./screens/ask";
+import { BotSettingsScreen } from "./screens/bot-settings";
 import { DevicesScreen } from "./screens/devices";
 import { HomeScreen } from "./screens/home";
 import { RowScreen } from "./screens/live";
+import { NewScheduleScreen } from "./screens/new-schedule";
 import { PairScreen } from "./screens/pair";
 import { RepoScreen } from "./screens/repo";
 import { ShareScreen } from "./screens/share";
@@ -41,6 +44,12 @@ function screenOf(route: Route): ReactNode {
       return <DevicesScreen />;
     case "accounts":
       return <AccountsScreen />;
+    case "settings":
+      return <BotSettingsScreen />;
+    case "schedule":
+      return <NewScheduleScreen />;
+    case "add":
+      return <AddScreen />;
     case "share":
       return <ShareScreen again={route.again} />;
     // With sample data there is nothing to connect to.
@@ -101,7 +110,8 @@ function useToPage(address: string) {
 function Frame({ route, children }: { route: Route; children: ReactNode }) {
   const sidebar = useSidebar();
   const address = pageAddress(route) ?? "unknown";
-  const home = useAskHome(route.page === "home" ? route.sample : "busy", sidebar || route.page === "home");
+  const asks = sidebar || route.page === "home" || route.page === "schedule";
+  const home = useAskHome(route.page === "home" ? route.sample : "busy", asks);
   useDealtWith(home, sidebar || (route.page === "home" && route.view === "inbox"));
   const { column, toPage } = useToPage(address);
   const list = sidebar && (

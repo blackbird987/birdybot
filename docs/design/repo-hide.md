@@ -57,6 +57,11 @@ re-registered later cannot come back invisible with nothing on screen to
 explain why. `hide` and `unhide` are reserved repo names, and both take
 several names at once.
 
+The own app hides and brings back too, from the project's own page, with an Undo.
+It calls the same function (`projects.set_hidden`), and what waits in a hidden
+project stays in the Inbox. The project the bot runs from is not offered: its
+Control Room is where the bot itself is looked after.
+
 Hidden repos are deliberately **included** in the "Your Repos" block every
 session's system prompt carries (`prompt_build._build_repo_catalog_block`,
 reading the unfiltered `list_repos()`), marked `(hidden)`. Hiding takes a repo

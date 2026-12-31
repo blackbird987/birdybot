@@ -432,3 +432,14 @@ def code_block(text: str) -> str:
 def quoted(text: str) -> str:
     """*text* as a markdown quote."""
     return "\n".join(f"> {line}" for line in text.splitlines())
+
+
+def sanitize_channel_name(text: str, separator: str = "-") -> str:
+    """Convert text to a valid Discord channel name. Here because two projects
+    whose names come out the same would share one forum (bot/engine/projects.py)."""
+    name = text.lower()
+    name = re.sub(r"[^a-z0-9\s\-_]", "", name)
+    name = re.sub(r"[\s]+", separator, name)
+    name = re.sub(r"[-_]{2,}", separator, name)
+    name = name.strip("-_")
+    return name[:70] or "session"

@@ -1,11 +1,10 @@
-import { ChevronRight, Download, ExternalLink, Monitor, Smartphone } from "lucide-react";
+import { Download, ExternalLink, Monitor, Smartphone } from "lucide-react";
 import { type ReactNode, use, useEffect, useRef, useState } from "react";
 import type { AndroidApp, CodeResponse, DevicesResponse, KnownDevice, Pings } from "../../contract";
 import { CopyButton } from "../components/copy-button";
-import { BackLink, useHasBack } from "../components/links";
-import { Content, useScroll, useTitle } from "../components/page";
+import { Content, TitledPage } from "../components/page";
 import { Panel, Section } from "../components/panel";
-import { Part, Problem, Said, TimeLeft, useLeft } from "../components/part";
+import { Choose, LeadsOn, Part, Problem, Said, TimeLeft, useLeft } from "../components/part";
 import { Sheet, useSheet } from "../components/sheet";
 import { Button, buttonVariants } from "../components/ui/button";
 import { askAgain, useData, useDevices } from "../lib/data";
@@ -15,7 +14,8 @@ import { type Login, LoginContext } from "../lib/login";
 import { NoteContext } from "../lib/note";
 import { LATE, type Notifications, useNotifications } from "../lib/notifications";
 import { whyNot } from "../lib/refused";
-import { accountsHref } from "../lib/router";
+import { accountsHref, settingsHref } from "../lib/router";
+import { listed } from "../lib/schedules";
 import { isNewer, openInApp, type Shell, shellOf } from "../lib/shell";
 import { cn } from "../lib/utils";
 
@@ -264,26 +264,17 @@ function NotificationsHere({ login, here }: { login: Login; here: KnownDevice })
                   </p>
                 )}
                 {standing === "on" && (
-                  <div role="group" aria-label="What they are about" className="flex flex-wrap gap-2">
-                    {CHOICES.map(([value, name]) => {
-                      const chosen = value === state.pings;
-                      return (
-                        <Button
-                          key={value}
-                          aria-pressed={chosen}
-                          // Not while a choice is on its way: that would take the focus from it.
-                          disabled={busy !== null && busy !== "pings"}
-                          onClick={() => {
-                            if (value === "off") void change(state.turnOff);
-                            else if (!chosen) void state.choose(value);
-                          }}
-                          className={cn(chosen && "bg-foreground text-background hover:bg-foreground disabled:opacity-100")}
-                        >
-                          {name}
-                        </Button>
-                      );
-                    })}
-                  </div>
+                  <Choose<Pings | "off">
+                    label="What they are about"
+                    options={CHOICES}
+                    chosen={state.pings}
+                    // Not while a choice is on its way: that would take the focus from it.
+                    disabled={busy !== null && busy !== "pings"}
+                    pick={(value) => {
+                      if (value === "off") void change(state.turnOff);
+                      else if (value !== state.pings) void state.choose(value);
+                    }}
+                  />
                 )}
                 {standing === "on" && (
                   <Button className="self-start" disabled={busy !== null} onClick={() => void state.sendTest()}>
@@ -492,13 +483,16 @@ function Forget({ device, devices, close }: { device: KnownDevice; devices: read
   const [state, setState] = useState<{ busy: boolean; problem: string | null }>({ busy: false, problem: null });
   // Not on another one: Enter must not go through on its own.
   useEffect(() => cancel.current?.focus(), []);
+  /** What goes on without it, once it is gone. */
+  const [goesOn, setGoesOn] = useState<readonly string[] | null>(null);
   const added = devices.filter(({ id }) => device.added.includes(id));
   const forget = async (withAdded: boolean) => {
     if (!login || state.busy) return;
     setState({ busy: true, problem: null });
     try {
-      const gone = await login.forget(device, withAdded);
-      close();
+      const { gone, schedules } = await login.forget(device, withAdded);
+      if (schedules.length > 0) setGoesOn(schedules);
+      else close();
       note({ text: gone > 1 ? `${gone} devices are forgotten` : `${device.name} is forgotten` });
       askAgain();
     } catch (error) {
@@ -507,6 +501,23 @@ function Forget({ device, devices, close }: { device: KnownDevice; devices: read
       askAgain();
     }
   };
+  if (goesOn !== null)
+    return (
+      <div className="flex flex-col gap-4 px-2 pt-1">
+        <p role="status" className="wrap-anywhere">
+          It is forgotten. {goesOn.length === 1 ? "A schedule" : `${goesOn.length} schedules`} made from there{" "}
+          {goesOn.length === 1 ? "goes" : "go"} on: {listed(goesOn.map((name) => `"${name}"`))}.
+        </p>
+        <div className="flex flex-col gap-2">
+          <a href={settingsHref()} className={buttonVariants({ variant: "primary" })}>
+            See your schedules
+          </a>
+          <Button variant="ghost" autoFocus onClick={close}>
+            Leave them on
+          </Button>
+        </div>
+      </div>
+    );
   return (
     <div className="flex flex-col gap-4 px-2 pt-1">
       {added.length > 0 && (
@@ -569,13 +580,7 @@ function Devices({ devices, android }: DevicesResponse) {
       <Apps android={android} codes={codes} />
       <Section title="Claude accounts" side={null}>
         <Panel className="bg-card">
-          <a href={accountsHref()} className="flex min-h-14 items-center gap-3 p-4 hover:bg-muted">
-            <span className="min-w-0 flex-1">
-              <span className="block font-semibold">Accounts and signing in</span>
-              <span className="block text-[0.9375rem] text-medium">Whether each one works, and a new login when one has ended.</span>
-            </span>
-            <ChevronRight aria-hidden className="size-5 shrink-0 text-muted-foreground" />
-          </a>
+          <LeadsOn href={accountsHref()} title="Accounts and signing in" line="Whether each one works, and a new login when one has ended." />
         </Panel>
       </Section>
       <Sheet
@@ -593,18 +598,9 @@ function Devices({ devices, android }: DevicesResponse) {
 /** Who is let in, a way to let one more in, and the apps to do that with. */
 export function DevicesScreen() {
   const loaded = useDevices();
-  const back = useHasBack();
-  useTitle("Devices and apps");
-  useScroll(loaded.state === "ready");
   return (
-    <main className="mx-auto max-w-2xl pb-10">
-      <header
-        className={cn("z-10 flex min-h-16 items-center gap-2 bg-background py-2.5 pe-4 tall:sticky tall:top-0", back ? "ps-1" : "ps-5")}
-      >
-        <BackLink />
-        <h1 className="text-[1.03125rem] font-semibold tracking-[-0.02em]">Devices and apps</h1>
-      </header>
+    <TitledPage title="Devices and apps" ready={loaded.state === "ready"}>
       <Content loaded={loaded}>{(answer) => <Devices {...answer} />}</Content>
-    </main>
+    </TitledPage>
   );
 }

@@ -5,6 +5,7 @@ import type { DevicesResponse, KnownDevice } from "../contract";
 import { NOW } from "../fixtures/build";
 import { fixtureData } from "../fixtures/client";
 import { devices as sample } from "../fixtures/devices";
+import { botSettings } from "../fixtures/bot-settings";
 import { busyHome } from "../fixtures/home";
 import { App } from "./app";
 import { createClient } from "./lib/client";
@@ -31,6 +32,8 @@ type Answer = { status?: number; body?: unknown };
 let bot: DevicesResponse;
 /** In place of the usual answer to a POST. */
 let instead: ((path: string) => Answer | Promise<Answer>) | null;
+/** The names of the schedules of a forgotten one. */
+let goOn: string[];
 let posts: { path: string; body: unknown }[];
 let index: string;
 let looked: number;
@@ -56,10 +59,11 @@ async function answer(path: string, init: RequestInit & { headers: Record<string
     if (!device) return refuse(404, "not_found", "That device is already gone.");
     const ids = [device.id, ...(body.with_added ? device.added : [])];
     gone(ids);
-    return { body: { gone: ids.length } };
+    return { body: { gone: ids.length, schedules: goOn } };
   }
   if (path === "devices") return { body: bot };
   if (path === "home") return { body: busyHome };
+  if (path === "settings") return { body: botSettings };
   return refuse(404, "not_found", "There is no such thing.");
 }
 
@@ -69,6 +73,7 @@ beforeEach(() => {
   localStorage.setItem(KEY, TOKEN);
   bot = sample;
   instead = null;
+  goOn = [];
   posts = [];
   looked = 0;
   clock = NOW;
@@ -112,9 +117,10 @@ const sheet = () => within(screen.getByRole("dialog"));
 const askAgain = () => act(async () => void window.dispatchEvent(new Event("online")));
 
 describe("who is let in", () => {
-  it("is one tap from home, and says who is who", async () => {
+  it("is on the page Settings, one tap from home, and says who is who", async () => {
     await start(homeHref());
-    fireEvent.click(await screen.findByRole("link", { name: "Devices and apps" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Settings" }));
+    fireEvent.click(await screen.findByRole("link", { name: /^Devices and apps/ }));
     await screen.findByRole("heading", { level: 1, name: "Devices and apps" });
     const rows = await waitFor(list);
     // This one first, and then who was here last.
@@ -171,6 +177,19 @@ describe("forgetting a device", () => {
     await waitFor(() => expect(list()).toHaveLength(2));
     expect(posts.at(-1)!.body).toEqual({ with_added: true });
     expect(screen.getByText("2 devices are forgotten")).toBeTruthy();
+  });
+
+  it("names the schedules that go on without it", async () => {
+    goOn = ["Count the apples", "Update the tide tables"];
+    await start();
+    press("Forget Linux Firefox");
+    fireEvent.click(sheet().getByRole("button", { name: "Forget it" }));
+    expect((await sheet().findByRole("status")).textContent)
+      .toBe('It is forgotten. 2 schedules made from there go on: "Count the apples" and "Update the tide tables".');
+    expect(sheet().getByRole("link", { name: "See your schedules" }).getAttribute("href")).toBe("#/settings");
+    fireEvent.click(sheet().getByRole("button", { name: "Leave them on" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(list()).toHaveLength(3);
   });
 
   it("logs out here when it is this one", async () => {

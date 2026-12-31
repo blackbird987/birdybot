@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Callable
 from bot import config
 from bot.textutil import parse_iso_utc
 from bot.claude.types import ORPHANED_MESSAGE, InstanceStatus, InstanceType, RunResult, Schedule
-from bot.engine import usage_brake
+from bot.engine import schedules, usage_brake
 
 if TYPE_CHECKING:
     from bot.claude.runner import ClaudeRunner
@@ -43,6 +43,11 @@ def _step_from(due_iso: str | None, interval_secs: int,
         missed = int((now - nxt) / step) + 1
         nxt += step * missed
     return nxt
+
+
+def _is_due(sched: Schedule) -> bool:
+    due = parse_iso_utc(sched.next_run_at) if sched.enabled else None
+    return due is not None and due <= datetime.now(timezone.utc)
 
 
 class Scheduler:
@@ -139,9 +144,7 @@ class Scheduler:
                 sched = self._due_row(sid)
                 if sched is None:
                     continue
-                task = asyncio.create_task(self._execute_schedule(sched), name=f"schedule {sid}")
-                self._in_flight[sid] = task
-                task.add_done_callback(lambda t, sid=sid: self._ended(sid, t))
+                self._begin(sched)
                 started = True
 
     def _due_row(self, sid: str) -> Schedule | None:
@@ -149,12 +152,33 @@ class Scheduler:
         if self._runner.is_draining or sid in self._in_flight:
             return None
         sched = self._store.get_schedule(sid)
-        if sched is None or not sched.enabled or not sched.next_run_at:
-            return None
-        next_run = parse_iso_utc(sched.next_run_at)
-        if next_run is None or datetime.now(timezone.utc) < next_run:
-            return None
-        return sched
+        return sched if sched is not None and _is_due(sched) else None
+
+    def running(self) -> frozenset[str]:
+        """The rows that are on their way."""
+        return frozenset(self._in_flight)
+
+    def run_now(self, sid: str) -> bool:
+        """The owner wants this schedule to run, whatever its time. No await, so two
+        taps are one run. False when it is running already, or can't start.
+
+        It takes nothing from the plan: only one that was due anyway is settled as its
+        planned run, or it would go twice. A tap is never held by the weekly brake.
+        """
+        if self._runner.holds(by_person=True) or sid in self._in_flight or not schedules.exists(self._store, sid):
+            return False
+        sched = self._store.get_schedule(sid)
+        by_hand = not _is_due(sched)
+        if by_hand:
+            schedules.note_running(self._store, sid)
+        self._begin(sched, asked=True, by_hand=by_hand)
+        return True
+
+    def _begin(self, sched: Schedule, **how: bool) -> None:
+        sid = sched.id
+        task = asyncio.create_task(self._execute_schedule(sched, **how), name=f"schedule {sid}")
+        self._in_flight[sid] = task
+        task.add_done_callback(lambda t: self._ended(sid, t))
 
     async def _may_start(self, sid: str) -> bool:
         """Is there room for this due row? If not it stays due for a later tick."""
@@ -168,6 +192,7 @@ class Scheduler:
         # the brake lifts runs it (docs/design/weekly-brake.md).
         if not await usage_brake.may_start_unattended(self._store, f"schedule {sid}"):
             self._braked.add(sid)
+            schedules.note_held(self._store, sched)
             return False
         if sid in self._braked:
             self._braked.discard(sid)
@@ -205,7 +230,8 @@ class Scheduler:
                 log.debug("watch messenger lookup failed", exc_info=True)
         await watches.poll_watches(self._store, messenger)
 
-    async def _execute_schedule(self, sched: Schedule) -> None:
+    async def _execute_schedule(self, sched: Schedule, *, asked: bool = False, by_hand: bool = False) -> None:
+        """``asked``: the owner tapped it. ``by_hand``: and it was not due."""
         # Thread-bound self-wake: resume the originating thread's session via
         # _replay_to_thread instead of spawning a fresh instance + Ark broadcast.
         if sched.resume_thread and sched.channel_id:
@@ -227,7 +253,7 @@ class Scheduler:
         instance.effort = self._store.effort
         # /schedule is owner only, so what runs here is the owner's.
         instance.vault_eligible = True
-        instance.unattended = True
+        instance.unattended = not asked
 
         instance.status = InstanceStatus.RUNNING
         self._store.update_instance(instance)
@@ -236,11 +262,11 @@ class Scheduler:
         # by everything that asks whether the bot is idle.
         self._runner.begin_task(instance.id)
         try:
-            await self._run_and_settle(sched, instance)
+            await self._run_and_settle(sched, instance, by_hand)
         finally:
             self._runner.end_task(instance.id)
 
-    async def _run_and_settle(self, sched: Schedule, instance: Instance) -> None:
+    async def _run_and_settle(self, sched: Schedule, instance: Instance, by_hand: bool) -> None:
         try:
             # Pass pinned context so scheduled tasks also get it
             result = await self._runner.run(instance, context=self._store.context)
@@ -257,7 +283,8 @@ class Scheduler:
         instance.finished_at = datetime.now(timezone.utc).isoformat()
 
         if result.interrupted:
-            # The bot is stopping. The row stays due, so the next start runs it.
+            # The bot is stopping. The row stays due, so the next start runs it. One
+            # that was asked for is not due, and the list says that it was cut off.
             instance.mark_cut_off(planned=self._runner.stop_is_planned)
             instance.status = InstanceStatus.FAILED
             instance.error = ORPHANED_MESSAGE
@@ -277,7 +304,7 @@ class Scheduler:
 
         # Smart diffing: compare to last run
         changed = True
-        if instance.summary and sched.last_summary:
+        if instance.summary and sched.last_summary and not by_hand:
             changed = instance.summary != sched.last_summary
 
         # On the row as it is now: the file is read again at every tick, so writing
@@ -285,19 +312,15 @@ class Scheduler:
         # that was deleted meanwhile.
         current = self._store.get_schedule(sched.id)
         if current is not None:
-            current.last_run_at = datetime.now(timezone.utc).isoformat()
-            current.last_summary = instance.summary
-
-            if current.is_recurring and current.interval_secs:
-                current.next_run_at = (
-                    datetime.now(timezone.utc) + timedelta(seconds=current.interval_secs)
-                ).isoformat()
-            else:
-                # One-shot: disable
-                current.enabled = False
-                current.next_run_at = None
-
-            self._store.update_schedule(current)
+            now = datetime.now(timezone.utc)
+            if not by_hand:
+                schedules.settle(self._store, current, instance.summary, now)
+            elif instance.summary:
+                current.last_summary = instance.summary
+                self._store.update_schedule(current)
+            schedules.note_ran(
+                self._store, current.id, ok=not result.is_error, by_hand=by_hand, at=now.timestamp(),
+                said=(instance.error if result.is_error else instance.summary) or "")
 
         # Notify
         if self._on_result:
@@ -372,8 +395,9 @@ class Scheduler:
     def recalculate_next_runs(self) -> None:
         """On startup, recalculate next run times from last execution."""
         now = datetime.now(timezone.utc)
+        on_the_clock = schedules.at_start(self._store, now)
         for sched in self._store.list_schedules():
-            if not sched.is_recurring or not sched.interval_secs:
+            if not sched.is_recurring or not sched.interval_secs or sched.id in on_the_clock:
                 continue
             if sched.label:
                 # Declared nudge: bot.engine.nudges anchors these to a wall
@@ -382,7 +406,7 @@ class Scheduler:
                 # restarted, so leave them alone.
                 continue
             if sched.last_run_at:
-                last = parse_iso_utc(sched.last_run_at)
+                last = schedules.counts_from(self._store, sched)
                 if last is None:
                     sched.next_run_at = (now + timedelta(seconds=30)).isoformat()
                 else:

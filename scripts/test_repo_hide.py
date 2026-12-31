@@ -36,7 +36,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from bot.engine import commands  # noqa: E402
+from bot.engine import commands, projects  # noqa: E402
 from bot.store.state import StateStore  # noqa: E402
 
 failures: list[str] = []
@@ -205,7 +205,7 @@ check("switching to a hidden repo still works",
 print("\nreserved words")
 for word in ("hide", "unhide"):
     check(f"'{word}' is refused as a repo name",
-          commands._validate_repo_name(word) is not None)
+          projects.validate_name(word) is not None)
 
 # --- 7. Wake on work -------------------------------------------------------
 print("\nwake on work")

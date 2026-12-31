@@ -21,22 +21,27 @@ import struct
 import subprocess
 import time
 import zlib
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Literal
 from unittest import mock
 
 from bot import auto_update, config, secret_detect, vault
 from bot.app_server import capture, offers
+from bot.app_server.bot_settings import (
+    AtTime, BotSelf, BotSettings, Brake, Every, Newer, NewSchedule, Nudge, Once, OwnSchedule, QuietHours, Restart, ScheduleRun,
+    ScheduleAction, Times,
+)
 from bot.app_server.events import Page, FileRef
 from bot.app_server.inbox import (
     AccountAction, Accounts, ClaudeAccount, SignIn,
-    ACTIONS, HELD, SENT, Action, Clip, Closed, File, FileKind, HoldChoice, NotSent, OldMessage, OldPage, OldPicture, Picture, PutOff, Question,
+    ACTIONS, HELD, SENT, Action, Clip, Closed, File, FileKind, Folders, HoldChoice, NewProject, NotSent, PickFolder, PickRoot, OldMessage, OldPage, OldPicture, Picture, PutOff, Question,
     Remarks, Settings, Start, State, Stayed, ToClose, Who,
 )
-from bot.app_server.model import DISCORD_EPOCH_MS
+from bot.app_server.model import DISCORD_EPOCH_MS, public_usage
 from bot.app_server.source import Source
 from bot.app_server.text import plain_line
 from bot.claude.auth_health import REASON_RUNTIME_401, account_id, describe_reason
@@ -407,6 +412,22 @@ class Postbox:
         self.file_kinds = self.FILE_KINDS
         self._hearing: dict[str, asyncio.Task] = {}
         self._acts: set[asyncio.Task] = set()
+        self.works: tuple[str, ...] = ()       # what a restart would wait for
+        self.restart_waits: Restart | None = None
+        self.quiet_hours = QuietHours(True, Times("23:00", "07:30"), "Europe/Amsterdam", None, None, False, 20)
+        self.brake = Brake(10, (0, 5, 10, 15, 20), "open", None, (), None, False)
+        now = self._stage.now
+        self.schedules: dict[str, OwnSchedule] = {row.id: row for row in (
+            OwnSchedule("sched-1", "Check the tides of the week", "Check the tides of the week", "harbor", False,
+                        AtTime("08:00", ()), False, False, False, False, now + 5 * HOUR,
+                        ScheduleRun(now - 19 * HOUR, "failed", "The page of the tides did not answer within 30 seconds.", False)),
+            OwnSchedule("sched-3", "Count the crates", "Count the crates\nand say which are empty.", "orchard", True,
+                        Every(6 * HOUR), False, True, False, False, now - 2 * MIN, ScheduleRun(now - 6 * HOUR, None, "", False)),
+            OwnSchedule("sched-4", "Look at the frost of last night", "Look at the frost of last night", "orchard", False,
+                        Once("2026-01-05T07:00"), True, False, False, True, None, ScheduleRun(now - DAY, "cut", "", True)),
+        )}
+        self.made_by: dict[str, str] = {}
+        self.new: list[NewProject] = []        # the projects that were added
         # What Discord still has of the pictures from before there were copies.
         self.in_discord: dict[tuple[str, int], bytes] = {}   # (message id, place)
         self.asked: list[tuple[str, FileRef | str]] = []        # each time it was asked
@@ -876,6 +897,119 @@ class Postbox:
 
     def desk(self) -> capture.Desk:
         return self._stage.desk
+
+    async def bot_settings(self) -> BotSettings:
+        if self.stopped:
+            raise NotSent("unavailable")
+        s = self._stage
+        return BotSettings(
+            public_usage(s.usage, datetime.fromtimestamp(s.now, timezone.utc)), None, self.quiet_hours, self.brake,
+            tuple(self.schedules.values()),
+            (Nudge("nudge-1", "Look whether the lanterns are lit.", "harbor", 7 * DAY, s.now + 2 * DAY),),
+            BotSelf("1.4.0", s.now - 26 * HOUR, Newer("1.5.0", ("The berth list loads twice as fast",)),
+                    self.restart_waits, self.works, 60, 120))
+
+    async def restart(self, client_id: str) -> None:
+        if self.stopped:
+            raise NotSent("unavailable")
+        if client_id not in self.taken:
+            self._take("", client_id, "restart")
+            now = self._stage.now - self._stage.ago()
+            self.restart_waits = self.restart_waits or Restart("holding", now, now + HOUR)
+
+    async def set_quiet(self, to: Literal["on", "off", "usual"] | Times) -> None:
+        now = self.quiet_hours
+        if self.stopped:
+            raise NotSent("unavailable")
+        if to == "usual":
+            self.quiet_hours = replace(now, on=True, times=now.usual or now.times, usual=None)
+        elif isinstance(to, Times):
+            self.quiet_hours = replace(now, on=True, times=to, usual=Times("03:00", "09:00"))
+        else:
+            self.quiet_hours = replace(now, on=to == "on")
+
+    async def set_brake(self, to: Literal["on", "off"] | int) -> None:
+        if self.stopped:
+            raise NotSent("unavailable")
+        off = to == "off"
+        self.brake = replace(
+            self.brake, kept=to if isinstance(to, int) else self.brake.kept, standing="off" if off else "open", waits=(),
+            lifts_at=None, off_until=self._stage.now + 2 * DAY if off else None)
+
+    def schedules_of(self, devices: Collection[str]) -> tuple[str, ...]:
+        return tuple(self.schedules[sid].name for sid, by in self.made_by.items() if by in devices and sid in self.schedules)
+
+    async def add_schedule(self, client_id: str, wanted: NewSchedule, device: str) -> None:
+        if self.stopped:
+            raise NotSent("unavailable")
+        if client_id in self.taken:
+            return
+        if wanted.repo not in self._stage.store.list_repos():
+            raise NotSent("stale", "That project is not there any more. Pick another one.")
+        self._take("", client_id, f"schedule {wanted.repo} {wanted.when}")
+        sid = f"made-{len(self.made_by) + 1}"
+        self.made_by[sid] = device
+        self.schedules[sid] = OwnSchedule(sid, wanted.text.splitlines()[0], wanted.text, wanted.repo, wanted.change_files,
+                                          wanted.when, False, False, False, False, self._stage.now + HOUR, None)
+
+    async def on_schedule(self, client_id: str, sid: str, action: ScheduleAction, once: str | None = None) -> None:
+        if self.stopped:
+            raise NotSent("unavailable")
+        if client_id in self.taken:
+            return
+        if sid not in self.schedules:
+            raise NotSent("stale", "That schedule is not there any more.")
+        row = self.schedules[sid]
+        if action == "resume" and row.over and once is None:
+            raise NotSent("bad_request", "It was meant for one moment, and that is over. Pick a new one.")
+        self._take("", client_id, f"{action} {sid}" + (f" {once}" if once else ""))
+        if action == "delete":
+            del self.schedules[sid]
+        elif action == "run_now":
+            self.schedules[sid] = replace(row, running=True)
+        else:
+            self.schedules[sid] = replace(row, paused=action == "pause", over=False, when=Once(once) if once else row.when)
+
+    # Two of them are in the project list as something else already.
+    FOLDERS = (("folder-1", "sail-loft", None, HOUR), ("folder-2", "harbour", None, 3 * HOUR),
+               ("folder-3", "mill", "mill", DAY), ("folder-4", "Rope Walk 2", None, 40 * DAY))
+
+    async def project_folders(self) -> Folders:
+        if self.stopped:
+            raise NotSent("unavailable")
+        mine = {n.folder: n.name for n in self.new}
+        return Folders((PickRoot("root-1", "Projects"),), tuple(
+            PickFolder(id_, name, "root-1", mine.get(id_, project), self._stage.now - ago)
+            for id_, name, project, ago in self.FOLDERS), True)
+
+    async def add_project(self, client_id: str, wanted: NewProject) -> str:
+        if self.stopped:
+            raise NotSent("unavailable")
+        if client_id not in self.taken:
+            store = self._stage.store
+            if wanted.name in store.list_repos():
+                raise NotSent("bad_request", f"That name is too close to a project you have: {wanted.name}. Pick another one.")
+            if wanted.name == "harbour" and not wanted.similar_ok:
+                raise NotSent("similar", "You already have harbor. Is this another project?")
+            self._take("", client_id, f"project {wanted.name}")
+            self.new.append(wanted)
+            self._stage.project(wanted.name)
+        return wanted.name
+
+    def _known(self, name: str) -> None:
+        if self.stopped:
+            raise NotSent("unavailable")
+        if name not in self._stage.store.list_repos():
+            raise NotSent("not_found", "The bot does not have this project any more.")
+
+    async def hide_project(self, name: str, hidden: bool) -> None:
+        self._known(name)
+        self._stage.store.set_repo_dormant(name, hidden)
+
+    async def describe_project(self, name: str, text: str) -> None:
+        self._known(name)
+        own = text or "What the project says of itself."
+        self._stage.store.set_repo_description(name, own, "repo.json" if text else "CLAUDE.md", "", 0.0, "")
 
     async def accounts(self) -> Accounts:
         if self.stopped:

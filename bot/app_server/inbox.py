@@ -7,10 +7,11 @@ has its own (scripts/_app_world.py).
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, Protocol, get_args
 
+from bot.app_server.bot_settings import BotSettings, NewSchedule, ScheduleAction, Times
 from bot.app_server.capture import Desk
 from bot.app_server.events import FileRef
 from bot.app_server.offers import ItemAction
@@ -226,11 +227,48 @@ class Accounts:
     why_not: str | None
 
 
+@dataclass(frozen=True)
+class PickRoot:
+    """``PickRoot`` of the contract."""
+    id: str
+    name: str
+
+
+@dataclass(frozen=True)
+class PickFolder:
+    """``PickFolder`` of the contract."""
+    id: str
+    name: str
+    root: str
+    project: str | None
+    changed_at: float
+
+
+@dataclass(frozen=True)
+class Folders:
+    """``ProjectFolders`` of the contract."""
+    roots: tuple[PickRoot, ...]
+    folders: tuple[PickFolder, ...]
+    github: bool
+
+
+@dataclass(frozen=True)
+class NewProject:
+    """A project of a folder that is there, or of a new one with its own name in a root.
+    Both by the id the app was shown."""
+
+    name: str
+    folder: str | None = None
+    root: str | None = None
+    github: bool = False       # a private repo there too, for a new one only
+    similar_ok: bool = False   # they saw that it looks like another one
+
+
 class NotSent(Exception):
     """Nothing was sent and nothing was started, so the same id may be used
     again. ``code`` is an ``ErrorCode`` of app/contract/api.ts."""
 
-    def __init__(self, code: Literal["not_found", "unavailable", "stale", "bad_request"],
+    def __init__(self, code: Literal["not_found", "unavailable", "stale", "similar", "bad_request"],
                  message: str = "") -> None:
         super().__init__(code)
         self.code = code
@@ -351,6 +389,51 @@ class Inbox(Protocol):
 
     async def older_picture(self, thread_id: str, message_id: str, at: int) -> bytes | None:
         """The picture in this place of an old message, like ``picture``."""
+
+    async def bot_settings(self) -> BotSettings:
+        """Of what the bot knows already: a page that opens fetches nothing."""
+        ...
+
+    async def restart(self, client_id: str) -> None:
+        """Start the bot again once nothing works, or join a restart that waits for
+        that. The same id asks for one restart, also after it. Raises ``NotSent``."""
+
+    async def set_quiet(self, to: Literal["on", "off", "usual"] | Times) -> None:
+        """Quiet hours: off, on with the last times, as configured, or at these. Raises
+        ``NotSent``."""
+
+    async def set_brake(self, to: Literal["on", "off"] | int) -> None:
+        """How much of the week is kept, or not at all until it starts again. Raises
+        ``NotSent``."""
+
+    async def add_schedule(self, client_id: str, wanted: NewSchedule, device: str) -> None:
+        """``device``: the id of the one that asks. The same id adds one. Raises
+        ``NotSent``, and keeps nothing of a text with a key in it."""
+
+    async def on_schedule(self, client_id: str, sid: str, action: ScheduleAction, once: str | None = None) -> None:
+        """``once``: a new moment for one that was paused past its only one. A second
+        ``run_now`` while it runs starts nothing. Raises ``NotSent``."""
+
+    def schedules_of(self, devices: Collection[str]) -> tuple[str, ...]:
+        """The names of the schedules that these devices made and that go on. By id."""
+        ...
+
+    async def project_folders(self) -> Folders:
+        """What a project can be made of. Raises ``NotSent``."""
+        ...
+
+    async def add_project(self, client_id: str, wanted: NewProject) -> str:
+        """Gives its name, once it is registered. The rest follows. ``similar`` when it
+        looks like one that is there. The same id adds one. Raises ``NotSent``."""
+        ...
+
+    async def hide_project(self, name: str, hidden: bool) -> None:
+        """Out of sight until work starts in it, or back. Raises ``NotSent``."""
+        ...
+
+    async def describe_project(self, name: str, text: str) -> None:
+        """Its line of description. Empty: the one it says of itself. Raises ``NotSent``."""
+        ...
 
     async def accounts(self) -> Accounts:
         ...

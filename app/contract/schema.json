@@ -146,7 +146,8 @@
         "later",
         "run",
         "decline",
-        "got_it"
+        "got_it",
+        "run_again"
       ],
       "description": "Something that waits for the owner without being a session."
     },
@@ -517,6 +518,20 @@
         "stale": {
           "type": "boolean",
           "description": "An older reading, because the last one failed."
+        },
+        "week_gone": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "How much of the week was over at that reading, in percent."
+        },
+        "forecast": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where the week goes at this pace, in words. Null when that is not known."
         }
       },
       "required": [
@@ -528,7 +543,9 @@
         "week_resets_at",
         "scoped",
         "fetched_at",
-        "stale"
+        "stale",
+        "week_gone",
+        "forecast"
       ],
       "additionalProperties": false
     },
@@ -1475,6 +1492,17 @@
           ],
           "description": "What a new session here starts with. Null when none can be started."
         },
+        "about": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ProjectAbout"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What can be set about the project itself. Null when the bot does not have it any more."
+        },
         "voice": {
           "type": "boolean",
           "description": "Whether the bot can write out voice clips."
@@ -1488,6 +1516,7 @@
         }
       },
       "required": [
+        "about",
         "archive",
         "branches",
         "deploy",
@@ -1504,6 +1533,24 @@
         "threads",
         "voice",
         "waiting"
+      ],
+      "additionalProperties": false
+    },
+    "ProjectAbout": {
+      "type": "object",
+      "properties": {
+        "by_hand": {
+          "type": "boolean",
+          "description": "The owner wrote the description. Else it is what the project says of itself."
+        },
+        "can_hide": {
+          "type": "boolean",
+          "description": "False for the project the bot itself runs from."
+        }
+      },
+      "required": [
+        "by_hand",
+        "can_hide"
       ],
       "additionalProperties": false
     },
@@ -5372,10 +5419,18 @@
         "gone": {
           "type": "number",
           "description": "How many are no longer let in."
+        },
+        "schedules": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The names of the schedules they made, which go on without them."
         }
       },
       "required": [
-        "gone"
+        "gone",
+        "schedules"
       ],
       "additionalProperties": false
     },
@@ -5388,6 +5443,823 @@
         "sign_in"
       ],
       "description": "What can be done about a Claude account: `check` looks again whether it works, `retry` lets the next task try it, `wait` is quiet about it for a week, and `sign_in` starts a `SignIn`."
+    },
+    "BotSettings": {
+      "type": "object",
+      "properties": {
+        "usage": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Usage"
+          }
+        },
+        "usage_note": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What the weekly brake is about to do."
+        },
+        "quiet": {
+          "$ref": "#/definitions/QuietHours"
+        },
+        "brake": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Brake"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null when the bot is set up without one."
+        },
+        "schedules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/OwnSchedule"
+          },
+          "description": "Yours: the ones made here or in Discord."
+        },
+        "nudges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Nudge"
+          }
+        },
+        "bot": {
+          "$ref": "#/definitions/BotSelf"
+        }
+      },
+      "required": [
+        "usage",
+        "usage_note",
+        "quiet",
+        "brake",
+        "schedules",
+        "nudges",
+        "bot"
+      ],
+      "additionalProperties": false,
+      "description": "What `GET settings` and everything set there answer: what is set for the whole bot."
+    },
+    "QuietHours": {
+      "type": "object",
+      "properties": {
+        "on": {
+          "type": "boolean"
+        },
+        "times": {
+          "$ref": "#/definitions/QuietTimes",
+          "description": "When they are off: the ones they come back with."
+        },
+        "zone": {
+          "type": "string",
+          "description": "Where those times are of, like `Europe/Amsterdam`."
+        },
+        "usual": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/QuietTimes"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the bot is set up with, when that is something else."
+        },
+        "until": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "They hold now, until then."
+        },
+        "awake": {
+          "type": "boolean",
+          "description": "They would hold now, but you did something in the last `away_min` minutes."
+        },
+        "away_min": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "on",
+        "times",
+        "zone",
+        "usual",
+        "until",
+        "awake",
+        "away_min"
+      ],
+      "additionalProperties": false,
+      "description": "No pings then, and sessions decide for themselves what can be undone."
+    },
+    "QuietTimes": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "end": {
+          "type": "string",
+          "description": "Before `start` when it is on the next day.",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "additionalProperties": false,
+      "description": "`HH:MM`, from 00:00 to 23:59."
+    },
+    "Brake": {
+      "type": "object",
+      "properties": {
+        "kept": {
+          "type": "number",
+          "description": "In percent. 0 keeps nothing."
+        },
+        "amounts": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "standing": {
+          "type": "string",
+          "enum": [
+            "holding",
+            "off",
+            "open",
+            "no_reading",
+            "last_hours"
+          ],
+          "description": "`open`: the week is not that far. `last_hours`: it starts again soon, so what is left may be used."
+        },
+        "lifts_at": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Of one that holds."
+        },
+        "waits": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What it holds now, like `2 sessions`."
+        },
+        "off_until": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "off_guess": {
+          "type": "boolean",
+          "description": "When the week starts again was not known, so `off_until` is a week after the tap."
+        }
+      },
+      "required": [
+        "kept",
+        "amounts",
+        "standing",
+        "lifts_at",
+        "waits",
+        "off_until",
+        "off_guess"
+      ],
+      "additionalProperties": false,
+      "description": "The last part of the week is kept for you: what starts by itself waits then."
+    },
+    "OwnSchedule": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "description": "The first line of its text."
+        },
+        "text": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "change_files": {
+          "type": "boolean",
+          "description": "Else it may only read."
+        },
+        "when": {
+          "$ref": "#/definitions/ScheduleWhen"
+        },
+        "paused": {
+          "type": "boolean"
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "held": {
+          "type": "boolean",
+          "description": "It should have run, and waits for the weekly brake."
+        },
+        "over": {
+          "type": "boolean",
+          "description": "It is paused and its only moment has gone by, so going on takes a new one."
+        },
+        "next": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Null while it is paused."
+        },
+        "last": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ScheduleRun"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "text",
+        "repo",
+        "change_files",
+        "when",
+        "paused",
+        "running",
+        "held",
+        "over",
+        "next",
+        "last"
+      ],
+      "additionalProperties": false,
+      "description": "What you let the bot do by itself."
+    },
+    "ScheduleWhen": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/AtTime"
+        },
+        {
+          "$ref": "#/definitions/EverySecs"
+        },
+        {
+          "$ref": "#/definitions/OnceAt"
+        }
+      ]
+    },
+    "AtTime": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "days": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Weekday"
+          }
+        }
+      },
+      "required": [
+        "at",
+        "days"
+      ],
+      "additionalProperties": false,
+      "description": "By the clock in `QuietHours.zone`. No `days` is every day."
+    },
+    "Weekday": {
+      "type": "string",
+      "enum": [
+        "mon",
+        "tue",
+        "wed",
+        "thu",
+        "fri",
+        "sat",
+        "sun"
+      ]
+    },
+    "EverySecs": {
+      "type": "object",
+      "properties": {
+        "every_secs": {
+          "type": "number",
+          "description": "Whole hours for one that is made here, a week at most."
+        }
+      },
+      "required": [
+        "every_secs"
+      ],
+      "additionalProperties": false
+    },
+    "OnceAt": {
+      "type": "object",
+      "properties": {
+        "once": {
+          "type": "string",
+          "description": "`YYYY-MM-DDTHH:MM`, by the clock in `QuietHours.zone`."
+        }
+      },
+      "required": [
+        "once"
+      ],
+      "additionalProperties": false
+    },
+    "ScheduleRun": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "number"
+        },
+        "how": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "ok",
+            "failed",
+            "cut",
+            null
+          ],
+          "description": "`cut`: the bot stopped halfway. Null when it ran and nothing was written down about it."
+        },
+        "said": {
+          "type": "string",
+          "description": "The start of what it answered, or why it failed. Can be empty."
+        },
+        "by_hand": {
+          "type": "boolean",
+          "description": "You asked for that run."
+        }
+      },
+      "required": [
+        "at",
+        "how",
+        "said",
+        "by_hand"
+      ],
+      "additionalProperties": false
+    },
+    "Nudge": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "every_secs": {
+          "type": "number"
+        },
+        "next": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "repo",
+        "every_secs",
+        "next"
+      ],
+      "additionalProperties": false,
+      "description": "One out of a file on the bot's computer. It can only be seen here: every start puts it back."
+    },
+    "BotSelf": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "since": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "newer": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/NewerVersion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What is merged and only runs after a restart."
+        },
+        "restart": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RestartWait"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "One that was asked for, here or by a session, and has not happened yet."
+        },
+        "works": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What goes on now, a line each. A restart waits for all of it."
+        },
+        "longest_min": {
+          "type": "number",
+          "description": "How many minutes a restart waits for that, at most. What works still is stopped then, and goes on after it."
+        },
+        "background_min": {
+          "type": "number",
+          "description": "The same for a job in the background, which can't go on after it."
+        }
+      },
+      "required": [
+        "version",
+        "since",
+        "newer",
+        "restart",
+        "works",
+        "longest_min",
+        "background_min"
+      ],
+      "additionalProperties": false,
+      "description": "The bot itself: what runs, and starting it again."
+    },
+    "NewerVersion": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Null when it has the number of the one that runs."
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "version",
+        "changes"
+      ],
+      "additionalProperties": false
+    },
+    "RestartWait": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "put_off",
+            "holding",
+            "going"
+          ]
+        },
+        "since": {
+          "type": "number"
+        },
+        "until": {
+          "type": "number",
+          "description": "It goes ahead by then, unless a job in the background still needs longer."
+        }
+      },
+      "required": [
+        "state",
+        "since",
+        "until"
+      ],
+      "additionalProperties": false,
+      "description": "`put_off` waits for a quiet moment while everything goes on. `holding`: what starts by itself waits too. `going`: it happens now. Nothing calls it off."
+    },
+    "QuietRequest": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "to": {
+              "type": "string",
+              "enum": [
+                "on",
+                "off",
+                "usual"
+              ]
+            }
+          },
+          "required": [
+            "to"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "$ref": "#/definitions/QuietTimes"
+        }
+      ],
+      "description": "`POST settings/quiet`: `on` is with the last times, `usual` is what the bot is set up with."
+    },
+    "BrakeRequest": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "to": {
+              "type": "string",
+              "enum": [
+                "on",
+                "off"
+              ]
+            }
+          },
+          "required": [
+            "to"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kept": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "kept"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "description": "`POST settings/brake`: how much is kept, or off until the week starts again. Setting how much ends an off."
+    },
+    "NewScheduleRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Like the one of `SayRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "when": {
+          "$ref": "#/definitions/ScheduleWhen"
+        },
+        "change_files": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "repo",
+        "text",
+        "when",
+        "change_files"
+      ],
+      "additionalProperties": false,
+      "description": "`POST settings/schedules`. What looks like a key in the text is refused."
+    },
+    "ScheduleAction": {
+      "type": "string",
+      "enum": [
+        "pause",
+        "resume",
+        "run_now",
+        "delete"
+      ]
+    },
+    "ScheduleRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Like the one of `SayRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        },
+        "action": {
+          "$ref": "#/definitions/ScheduleAction"
+        },
+        "once": {
+          "type": "string",
+          "description": "With `resume`, for one that is `over`."
+        }
+      },
+      "required": [
+        "id",
+        "action"
+      ],
+      "additionalProperties": false,
+      "description": "`POST settings/schedules/{id}`. `run_now` changes nothing about when it runs next, and does nothing while it runs already."
+    },
+    "RestartRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Like the one of `SayRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "description": "`POST settings/restart`: at a quiet moment. One that waits already is joined."
+    },
+    "ProjectFolders": {
+      "type": "object",
+      "properties": {
+        "roots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PickRoot"
+          },
+          "description": "Where a new one can be made. Empty when the bot has no such place."
+        },
+        "folders": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PickFolder"
+          }
+        },
+        "github": {
+          "type": "boolean",
+          "description": "Whether a new one can go to GitHub too."
+        }
+      },
+      "required": [
+        "roots",
+        "folders",
+        "github"
+      ],
+      "additionalProperties": false,
+      "description": "`GET projects/folders`: what a project can be made of. A folder goes by its id, never by where it is."
+    },
+    "PickRoot": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "PickFolder": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "root": {
+          "type": "string",
+          "description": "The id of the root it is in."
+        },
+        "project": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The project it is already."
+        },
+        "changed_at": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "root",
+        "project",
+        "changed_at"
+      ],
+      "additionalProperties": false
+    },
+    "AddProjectRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Like the one of `SayRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "root": {
+          "type": "string"
+        },
+        "github": {
+          "type": "boolean",
+          "description": "A private repo there as well. Only with `root`."
+        },
+        "similar_ok": {
+          "type": "boolean",
+          "description": "The owner saw that it looks like another one."
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "additionalProperties": false,
+      "description": "`POST projects`: a project of a folder that is there, by its `folder`, or of a new one with its own name, by the `root` to make it in. Answered with `similar` when the name looks like that of another project."
+    },
+    "AddProjectResponse": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo"
+      ],
+      "additionalProperties": false
+    },
+    "ProjectRequest": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "hidden": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "hidden"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "description"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "description": "`POST repos/{name}/settings`, one of the two. An empty description is back to what the project says of itself."
+    },
+    "ProjectResponse": {
+      "type": "object",
+      "properties": {
+        "done": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "done"
+      ],
+      "additionalProperties": false
     },
     "ClaudeAccount": {
       "type": "object",
@@ -6615,6 +7487,7 @@
         "bad_request",
         "rate_limited",
         "stale",
+        "similar",
         "unavailable",
         "internal"
       ]

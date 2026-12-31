@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 
 import discord
 
-from bot.textutil import hard_clip, parse_iso_utc
+from bot.textutil import hard_clip, parse_iso_utc, sanitize_channel_name
 from bot.store.records import DeployState
 from bot.platform.formatting import EFFORT_DISPLAY, MODE_COLOR, MODE_DISPLAY, effort_name, mode_name
 
@@ -226,16 +226,6 @@ async def create_monitor_post(
     msg = thread_with_msg.message
     log.info("Created monitor post %s in forum %s", thread.id, forum.name)
     return thread, msg
-
-
-def sanitize_channel_name(text: str, separator: str = "-") -> str:
-    """Convert text to a valid Discord channel name."""
-    name = text.lower()
-    name = re.sub(r"[^a-z0-9\s\-_]", "", name)
-    name = re.sub(r"[\s]+", separator, name)
-    name = re.sub(r"[-_]{2,}", separator, name)
-    name = name.strip("-_")
-    return name[:70] or "session"
 
 
 def build_channel_name(topic: str) -> str:

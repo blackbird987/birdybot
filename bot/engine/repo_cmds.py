@@ -2,22 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
-import difflib
-import logging
 import re
-import subprocess
 from pathlib import Path
 
-from bot import config
-from bot.procutil import run_capture
-from bot.claude.gitpaths import git_toplevel
-from bot.engine import repo_desc
+from bot.engine import projects, repo_desc
 from bot.platform.base import RequestContext
-
-from bot.claude.runner import git_fail_reason
-
-log = logging.getLogger(__name__)
 
 
 # --- Natural language repo detection (Tier 1 — fast regex) ---
@@ -72,25 +61,6 @@ async def _try_fast_repo_command(ctx: RequestContext, text: str) -> bool:
 
 # --- /repo ---
 
-# "clear" is reserved for the same reason the subcommand names are: it is
-# an argument `/repo desc [name] clear` has to be able to tell apart from
-# a repo name, and a repo actually called "clear" would make that command
-# print a blurb instead of clearing one.
-_RESERVED_REPO_NAMES = {"add", "switch", "list", "create", "remove", "delete",
-                       "desc", "deploy", "clear", "hide", "unhide"}
-
-
-def _validate_repo_name(name: str) -> str | None:
-    """Return error message if invalid, None if ok."""
-    if not re.match(r'^[a-zA-Z0-9_-]+$', name):
-        return "Repo name must be alphanumeric (hyphens/underscores ok)."
-    if name.lower() in _RESERVED_REPO_NAMES:
-        return f"'{name}' is a reserved word."
-    if len(name) > 64:
-        return "Repo name too long (max 64 chars)."
-    return None
-
-
 def _resolve_default_path(name: str, store) -> tuple[Path, str] | None:
     """Resolve default path for a new repo. Returns (path, source) or None."""
     from bot.config import REPOS_BASE_DIR
@@ -105,35 +75,8 @@ def _resolve_default_path(name: str, store) -> tuple[Path, str] | None:
     return None
 
 
-def _normalize_repo_name(name: str) -> str:
-    return re.sub(r"[-_. ]", "", name.lower())
-
-
-def _similar_repo_names(name: str, repos: dict[str, str]) -> list[str]:
-    """Registered repo names close enough to ``name`` to be the same project.
-
-    Case-insensitive equality, one name containing the other once separators
-    are dropped (`smart-home` vs `smarthome`, shorter name 4+ characters), or
-    a difflib ratio of 0.8+.
-    Hidden repos count: forgetting one is the reason this check exists.
-    """
-    want = _normalize_repo_name(name)
-    out = []
-    for existing in repos:
-        have = _normalize_repo_name(existing)
-        if not want or not have:
-            continue
-        # Containment needs a few letters to mean anything: "ai" sits inside
-        # half the names on any machine.
-        contains = min(len(want), len(have)) >= 4 and (want in have or have in want)
-        if (want == have or contains
-                or difflib.SequenceMatcher(None, want, have).ratio() >= 0.8):
-            out.append(existing)
-    return out
-
-
-async def _create_repo(ctx: RequestContext, text: str) -> None:
-    """Handle /repo create <name> [path] [--github] [--public] [--force]."""
+async def _create_repo(ctx: RequestContext, text: str) -> bool:
+    """Handle /repo create <name> [path] [--github] [--public] [--force]. True when it is there."""
     # --- Parse flags and positional args ---
     tokens = text.split()
     flags = {t for t in tokens if t.startswith("--")}
@@ -147,31 +90,19 @@ async def _create_repo(ctx: RequestContext, text: str) -> None:
             ctx.channel_id,
             "Usage: /repo create <name> [path] [--github] [--public] [--force]",
         )
-        return
+        return False
     name = positional[0]
     path_str = " ".join(positional[1:]) if len(positional) > 1 else None
 
-    # --- Validate name ---
-    if err := _validate_repo_name(name):
-        await ctx.messenger.send_text(ctx.channel_id, err)
-        return
-    if name in ctx.store.list_repos():
-        await ctx.messenger.send_text(
-            ctx.channel_id, f"Repo '{name}' already exists. Use /repo switch {name}"
-        )
-        return
-    if not force and (similar := _similar_repo_names(name, ctx.store.list_repos())):
-        labels = ", ".join(
-            f"{n} (hidden)" if ctx.store.is_repo_dormant(n) else n
-            for n in similar
-        )
-        await ctx.messenger.send_text(
-            ctx.channel_id,
-            f"Similar repo(s) already registered: {labels}. "
-            f"Use `/repo switch {similar[0]}`, or re-run with --force to "
-            f"create '{name}' anyway.",
-        )
-        return
+    try:
+        projects.check_name(ctx.store, name, similar_ok=force)
+    except projects.Refused as no:
+        text = no.text
+        if no.why == "similar":
+            text += (f" Use `/repo switch {no.similar[0]}`, or re-run with --force to "
+                     f"create '{name}' anyway.")
+        await ctx.messenger.send_text(ctx.channel_id, text)
+        return False
 
     # --- Resolve path ---
     path_source: str | None = None
@@ -184,87 +115,41 @@ async def _create_repo(ctx: RequestContext, text: str) -> None:
                 ctx.channel_id,
                 "No repos registered — provide a path: /repo create <name> <path>",
             )
-            return
+            return False
         repo_path, path_source = resolved
 
-    # --- Handle existing directory already under version control ---
-    # rev-parse (not a `.git` stat) so a path registered at a subdirectory
-    # of a larger repo is recognised instead of getting a nested `git init`,
-    # which would break the parent repo's view of those files.
-    toplevel = git_toplevel(str(repo_path)) if repo_path.exists() else None
-    if toplevel is not None:
-        ctx.store.add_repo(name, str(repo_path.resolve()))
-        ctx.store.switch_repo(name)
-        # Be explicit when the path is a subdirectory of a larger repo —
-        # silent registration of e.g. a dir under an umbrella repo would
-        # surprise the user.
-        if Path(toplevel).resolve() == repo_path.resolve():
-            note = f"'{name}' already a git repo — registered and switched: {repo_path}"
-        else:
-            note = (
-                f"'{name}' is inside the git repo at {toplevel} — registered "
-                f"this subdirectory and switched: {repo_path}"
-            )
-        await ctx.messenger.send_text(ctx.channel_id, note)
-        await repo_desc.refresh_repo_description(ctx.store, name, str(repo_path.resolve()))
-        await ctx.messenger.on_repo_added(name)
-        return
-
-    # --- Create directory + git init ---
-    created_dir = False
     try:
-        def _init():
-            nonlocal created_dir
-            if not repo_path.exists():
-                repo_path.mkdir(parents=True)
-                created_dir = True
-            subprocess.run(
-                ["git", "init", "-b", "main"], cwd=str(repo_path),
-                capture_output=True, check=True, **config.NOWND,
-            )
-        await asyncio.to_thread(_init)
-    except (subprocess.CalledProcessError, FileNotFoundError) as e:
-        if created_dir:
+        made = await projects.create(ctx.store, name, repo_path, similar_ok=force)
+    except projects.Refused as no:
+        await ctx.messenger.send_text(ctx.channel_id, no.text)
+        return False
+
+    # Be explicit when the path is a subdirectory of a larger repo:
+    # silent registration of e.g. a dir under an umbrella repo would
+    # surprise the user.
+    if made.how == "repo":
+        msg = f"'{name}' already a git repo — registered and switched: {repo_path}"
+    elif made.how == "inside":
+        msg = (f"'{name}' is inside the git repo at {made.toplevel} — registered "
+               f"this subdirectory and switched: {repo_path}")
+    else:
+        source_hint = f", default: {path_source}" if path_source else ""
+        msg = f"Created '{name}' at {repo_path} (git initialized{source_hint})."
+        if github:
+            visibility = "public" if public else "private"
             try:
-                repo_path.rmdir()  # best-effort cleanup (empty dir we just created)
-            except OSError:
-                pass
-        await ctx.messenger.send_text(ctx.channel_id, f"git init failed: {e}")
-        return
-    except OSError as e:
-        await ctx.messenger.send_text(ctx.channel_id, f"Failed to create directory: {e}")
-        return
-
-    # --- Register ---
-    ctx.store.add_repo(name, str(repo_path.resolve()))
-    ctx.store.switch_repo(name)
-    source_hint = f", default: {path_source}" if path_source else ""
-    msg = f"Created '{name}' at {repo_path} (git initialized{source_hint})."
-
-    # --- Optional GitHub remote ---
-    if github:
-        visibility = "--public" if public else "--private"
-        try:
-            def _gh_create():
-                return run_capture(["gh", "repo", "create", name, visibility,
-                     "--source", str(repo_path), "--push"],
-                    cwd=str(repo_path),
-                )
-            result = await asyncio.to_thread(_gh_create)
-            if result.returncode == 0:
-                msg += f" Pushed to GitHub ({visibility[2:]})."
+                problem = await projects.put_on_github(name, made.path, visibility)
+            except FileNotFoundError:
+                msg += "\nGitHub push skipped: `gh` CLI not installed."
             else:
-                # `gh repo create --push` shells out to git, so this is git's
-                # stderr — remote-contacting, and it went out unbounded and
-                # unredacted. Same picker as everywhere else.
-                reason = git_fail_reason(result.stderr.strip()) or "unknown error"
-                msg += f"\nGitHub create failed: {reason}"
-        except FileNotFoundError:
-            msg += "\nGitHub push skipped: `gh` CLI not installed."
+                if problem:
+                    msg += f"\nGitHub create failed: {problem}"
+                else:
+                    msg += f" Made on GitHub ({visibility}), nothing to push yet."
 
     await ctx.messenger.send_text(ctx.channel_id, msg)
-    await repo_desc.refresh_repo_description(ctx.store, name, str(repo_path.resolve()))
-    await ctx.messenger.on_repo_added(name)
+    await projects.settle(ctx.store, ctx.messenger, name, made.path)
+    return True
 
 
 async def _repo_desc(ctx: RequestContext, rest: str) -> None:
@@ -300,11 +185,10 @@ async def _repo_desc(ctx: RequestContext, rest: str) -> None:
     if body:
         text = None if body == "clear" else body.strip('"\'')
         try:
-            await asyncio.to_thread(repo_desc.write_manual_description, target_path, text)
+            await projects.describe(ctx.store, target, target_path, text)
         except OSError as e:
             await ctx.messenger.send_text(ctx.channel_id, f"Could not set the description \u2014 {e}")
             return
-        ctx.store.clear_repo_description(target)
 
     blurb = await repo_desc.refresh_repo_description(ctx.store, target, target_path)
     entry = ctx.store.get_repo_description_entry(target) or {}
@@ -341,14 +225,11 @@ async def _repo_set_visibility(ctx: RequestContext, rest: str, *, hidden: bool) 
     done: list[str] = []
     lines: list[str] = []
     for name in names:
-        if not ctx.store.set_repo_dormant(name, hidden):
+        if projects.set_hidden(ctx.store, name, hidden):
+            done.append(name)
+            await projects.move_forum(ctx.messenger, name, hidden)
+        else:
             lines.append(f"❌ `{name}`: not found")
-            continue
-        done.append(name)
-        try:
-            await ctx.messenger.on_repo_visibility_changed(name, hidden)
-        except Exception:
-            log.warning("on_repo_visibility_changed failed for %s", name, exc_info=True)
 
     if done:
         if hidden:
@@ -364,31 +245,46 @@ async def _repo_set_visibility(ctx: RequestContext, rest: str, *, hidden: bool) 
     await ctx.messenger.send_text(ctx.channel_id, "\n".join(lines))
 
 
-async def on_repo(ctx: RequestContext, text: str) -> None:
+async def _add_repo(ctx: RequestContext, text: str) -> bool:
+    """Handle /repo add <name> <path> [--force]. True when it is there."""
+    without = re.sub(r"(^|\s)--force(?=\s|$)", r"\1", text)
+    parts = without.strip().split(None, 1)
+    if len(parts) < 2:
+        await ctx.messenger.send_text(ctx.channel_id, "Usage: /repo add <name> <path>")
+        return False
+    name, path = parts
+    if err := projects.validate_name(name):
+        await ctx.messenger.send_text(ctx.channel_id, err)
+        return False
+    path = str(Path(path.strip("\"'")).resolve())
+    if not Path(path).is_dir():
+        await ctx.messenger.send_text(ctx.channel_id, f"Directory not found: {path}")
+        return False
+    try:
+        projects.add(ctx.store, name, path, similar_ok=without != text)
+    except projects.Refused as no:
+        text = no.text
+        if no.why == "similar":
+            text += (f" Use `/repo switch {no.similar[0]}`, or "
+                     f"`/repo add {name} {path} --force` to add it anyway.")
+        await ctx.messenger.send_text(ctx.channel_id, text)
+        return False
+    await ctx.messenger.send_text(ctx.channel_id, f"Repo '{name}' added: {path}")
+    await projects.settle(ctx.store, ctx.messenger, name, path)
+    return True
+
+
+async def on_repo(ctx: RequestContext, text: str) -> bool:
+    """Any /repo command. True only when it added or made a project."""
     text = text.strip()
 
     if text.startswith("add "):
-        parts = text[4:].strip().split(None, 1)
-        if len(parts) < 2:
-            await ctx.messenger.send_text(ctx.channel_id, "Usage: /repo add <name> <path>")
-            return
-        name, path = parts
-        if err := _validate_repo_name(name):
-            await ctx.messenger.send_text(ctx.channel_id, err)
-            return
-        path = str(Path(path.strip("\"'")).resolve())
-        if not Path(path).is_dir():
-            await ctx.messenger.send_text(ctx.channel_id, f"Directory not found: {path}")
-            return
-        ctx.store.add_repo(name, path)
-        await ctx.messenger.send_text(ctx.channel_id, f"Repo '{name}' added: {path}")
-        await repo_desc.refresh_repo_description(ctx.store, name, path)
-        await ctx.messenger.on_repo_added(name)
+        return await _add_repo(ctx, text[4:].strip())
 
-    elif text.startswith("create "):
-        await _create_repo(ctx, text[7:].strip())
+    if text.startswith("create "):
+        return await _create_repo(ctx, text[7:].strip())
 
-    elif text.startswith("remove "):
+    if text.startswith("remove "):
         name = text[7:].strip()
         if ctx.store.remove_repo(name):
             await ctx.messenger.send_text(ctx.channel_id, f"Repo '{name}' removed from registry.")
@@ -442,11 +338,11 @@ async def on_repo(ctx: RequestContext, text: str) -> None:
             parts = rest[4:].strip().split(None, 1) if len(rest) > 3 else []
             if len(parts) < 2:
                 await ctx.messenger.send_text(ctx.channel_id, "Usage: /repo deploy set <name> <command>")
-                return
+                return False
             rname, command = parts
             if rname not in ctx.store.list_repos():
                 await ctx.messenger.send_text(ctx.channel_id, f"Repo `{rname}` not found.")
-                return
+                return False
             from bot.engine.deploy import make_deploy_config
             ctx.store.set_deploy_config(rname, make_deploy_config(
                 "command", command=command, label="Deploy",
@@ -491,3 +387,4 @@ async def on_repo(ctx: RequestContext, text: str) -> None:
         await ctx.messenger.send_text(
             ctx.channel_id,
             "Usage: /repo add|remove|create|switch|list|hide|unhide|desc|deploy")
+    return False

@@ -165,6 +165,10 @@ def _get_version() -> str:
     return "unknown"
 
 
+# Read at the start: after a merge the file already has the number of the next one.
+RUNNING_VERSION = _get_version()
+
+
 # ---------------------------------------------------------------------------
 # Refresh: one object owns every redraw of The Ark and the Control Rooms
 # ---------------------------------------------------------------------------

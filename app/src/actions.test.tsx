@@ -163,6 +163,18 @@ describe("what the bot has to say itself", () => {
     await waitFor(() => expect(screen.queryByRole("region", { name: "From the bot" })).toBeNull());
   });
 
+  it("runs a failed schedule again with one tap, and says that it does", async () => {
+    const again = { ...failed, actions: ["run_again", "got_it"] as WaitingItem["actions"] };
+    home.waiting = [again];
+    await start();
+    tap("Run again");
+    await waitFor(() => expect(told).toEqual([{ path: "items/action", id: ID, key, action: "run_again", stamp: "17.5:3" }]));
+    home = { ...home, waiting: [{ ...again, actions: [], busy: true }] };
+    await news();
+    await waitFor(() => expect(within(card("From the bot")).queryByRole("button", { name: "Got it" })).toBeNull());
+    expect(within(card("From the bot")).getAllByRole("status").map((s) => s.textContent)).toContain("It runs again");
+  });
+
   it("stays when it happened again meanwhile, and says why", async () => {
     home.waiting = [failed];
     answer = stale("That changed in the meantime. Nothing was done.");
@@ -781,7 +793,7 @@ describe("a project's own deploy", () => {
 
   it("has no button for the bot itself, nor a second one for a deploy that waits", async () => {
     await visit({ bot: true, label: "Restart", item: null, last: null });
-    await says(/This is the bot itself/);
+    expect((await screen.findByRole("link", { name: "Settings" })).getAttribute("href")).toBe("#/settings");
     expect(screen.getAllByRole("button", { name: /^Restart/ })).toHaveLength(1);
     cleanup();
     await visit({ bot: false, label: "Deploy", item: null, last: null });

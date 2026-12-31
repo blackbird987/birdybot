@@ -5,6 +5,7 @@ import { AWAY, useAway } from "../lib/reach";
 import { useRestarting } from "../lib/restart";
 import { homeHref } from "../lib/router";
 import { cn } from "../lib/utils";
+import { BackLink, useHasBack } from "./links";
 import { Button, buttonVariants } from "./ui/button";
 
 /** A screen with only a message on it. */
@@ -102,6 +103,24 @@ export function Content<T>({ loaded, footer = false, children }: {
         <Outdated className="sticky bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 mx-3 mt-3" />
       )}
     </div>
+  );
+}
+
+/** A page with nothing above it but the way back and what it is called. `ready`: there is something to scroll in. */
+export function TitledPage({ title, ready, children }: { title: string; ready: boolean; children: ReactNode }) {
+  const back = useHasBack();
+  useTitle(title);
+  useScroll(ready);
+  return (
+    <main className="mx-auto max-w-2xl pb-10">
+      <header
+        className={cn("z-10 flex min-h-16 items-center gap-2 bg-background py-2.5 pe-4 tall:sticky tall:top-0", back ? "ps-1" : "ps-5")}
+      >
+        <BackLink />
+        <h1 className="text-[1.03125rem] font-semibold tracking-[-0.02em]">{title}</h1>
+      </header>
+      {children}
+    </main>
   );
 }
 

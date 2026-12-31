@@ -15,10 +15,13 @@ class SchedulesMixin:
     # --- Schedules ---
 
     def add_schedule(self, prompt: str, interval_secs: int | None = None,
-                     run_at: str | None = None, mode: str = "explore") -> Schedule:
+                     run_at: str | None = None, mode: str = "explore", *,
+                     repo: tuple[str, str] | None = None, first: str | None = None) -> Schedule:
+        """In the active project, or in ``repo`` (its name and path). ``first`` is when
+        a repeating one runs first, else that is one interval from now."""
         self._schedule_counter += 1
         sid = f"sch-{self._schedule_counter:03d}"
-        repo_name, repo_path = self.get_active_repo()
+        repo_name, repo_path = repo or self.get_active_repo()
         sched = Schedule(
             id=sid,
             prompt=prompt,
@@ -32,7 +35,7 @@ class SchedulesMixin:
         # Calculate next_run_at
         now = datetime.now(timezone.utc)
         if interval_secs:
-            sched.next_run_at = (now + timedelta(seconds=interval_secs)).isoformat()
+            sched.next_run_at = first or (now + timedelta(seconds=interval_secs)).isoformat()
         elif run_at:
             sched.next_run_at = run_at
         self._schedules[sid] = sched
@@ -181,7 +184,11 @@ class SchedulesMixin:
         return False
 
     def list_schedules(self) -> list[Schedule]:
+        """Those that are on, so without one that is paused or ran its only time."""
         return [s for s in self._schedules.values() if s.enabled]
+
+    def all_schedules(self) -> list[Schedule]:
+        return list(self._schedules.values())
 
     def update_schedule(self, sched: Schedule) -> None:
         self._schedules[sched.id] = sched

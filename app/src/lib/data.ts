@@ -1,7 +1,7 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
-  AccountsResponse, ArchivePage, DevicesResponse, FamilyPage, FamilyRequest, HomeResponse, LatestResponse, LivePageResponse, LiveRowResponse, OlderResponse, RepoResponse,
-  ThreadRequest, ThreadResponse,
+  AccountsResponse, ArchivePage, BotSettings, DevicesResponse, FamilyPage, FamilyRequest, HomeResponse, LatestResponse, LivePageResponse, LiveRowResponse, OlderResponse,
+  ProjectFolders, RepoResponse, ThreadRequest, ThreadResponse,
 } from "../../contract";
 import { foldThread, settleRuns, type ViewItem } from "./fold";
 import { olderItems } from "./older";
@@ -38,6 +38,9 @@ export interface AppData {
   file(threadId: string, place: PicturePlace): Promise<Blob>;
   devices(): Promise<DevicesResponse>;
   accounts(): Promise<AccountsResponse>;
+  settings(): Promise<BotSettings>;
+  /** What a project can be made of. */
+  folders(): Promise<ProjectFolders>;
 }
 
 export const DataContext = createContext<AppData | null>(null);
@@ -213,6 +216,25 @@ export function useLiveRow(name: string, { card, row }: RowPlace): Loaded<LiveRo
 export function useDevices(): Loaded<DevicesResponse> {
   const data = useData();
   return usePage("devices", data.devices, data.every?.page ?? null)[0];
+}
+
+/** `take` puts an answer there that came with something you changed. */
+export function useBotSettings(): [Loaded<BotSettings>, take: (now: BotSettings) => void] {
+  const data = useData();
+  const [loaded, change, refresh] = usePage("settings", data.settings, data.every?.page ?? null);
+  const take = useCallback((now: BotSettings) => {
+    change(() => now);
+    // An answer that is on its way can be from before that.
+    refresh();
+  }, [change, refresh]);
+  return [loaded, take];
+}
+
+/** Not asked again by itself: the bot looks at the disk for it. The second does. */
+export function useFolders(): [Loaded<ProjectFolders>, () => void] {
+  const data = useData();
+  const [loaded, , refresh] = usePage("folders", data.folders, null);
+  return [loaded, refresh];
 }
 
 /** Whether a login still goes on, so there is something to wait for. */

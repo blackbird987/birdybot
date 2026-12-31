@@ -411,8 +411,8 @@ What each one may do:
   command said, redacted before it is cut, in memory only. A failed one is a notice too
   (`needs-you.md`) and stands until a good one. A deploy whose own check fails afterwards
   counts as failed in both places.
-  **The bot's own project has no such button, and the server refuses it**: its restart goes on
-  after five minutes whatever runs. That comes with the settings.
+  **The bot's own project has no such button, and the server refuses it**: its deploy goes on
+  after five minutes whatever runs. The page points to the restart on Settings, which waits.
 - **Update, Later** (an update of the bot): lands the commit that was shown
   (`peer-link.md`). When the bot has to restart, for this or for its own deploy, the item
   stays `busy`, for at most 5 minutes: whoever comes up answers for itself.
@@ -436,6 +436,31 @@ Each new button is a decision about this paragraph, so it changes with it:
 - **Deploy or restart whenever** (2026-12-31): they could run a project's command at any moment
   and as often as they like, not only when merged work waits. They cannot change the command
   there. But a session they start can change a script it calls, and that was so before.
+- **Restart the bot** (2026-12-31): they could make it start again, again and again. It waits
+  for what works, at most about an hour, and what is stopped goes on after the start, so it costs
+  time and no work. Updating the bot restarted it already.
+- **Quiet hours** (2026-12-31): off, and the owner's devices ping at night. On for the whole day,
+  and they hear nothing until they look, while sessions decide small things themselves. A notice
+  about a new device pings anyway. The times before it are kept, so it is put back in two taps.
+- **The weekly brake** (2026-12-31): off or lower, and what starts by itself can use up the week.
+  Sending messages did that already. It is on again with the next week, and in the same place.
+- **Schedules** (2026-12-31): they could have the bot do something every day, also with the right
+  to change files, or pause and delete the owner's own. A session they start could do the same
+  work already. What is new is that **a schedule goes on after the phone was forgotten**, so each
+  one remembers the device it was made on, and forgetting a device, in the app and with
+  `/app forget`, names the ones it and the devices it added made. They are not stopped by it: they
+  may well be the owner's. One that was changed elsewhere, or made with `/schedule`, is in the
+  same list under Settings.
+- **Run a schedule now** (2026-12-31): also from the notice of one that failed. The brake does not
+  hold it. Sending a message did that already.
+- **Add a project** (2026-12-31): they could register a folder that is next to the owner's
+  projects, or make an empty one. A session elsewhere could read those folders already. They see
+  the names of the folders there, which they did not before.
+- **Make a private repo on GitHub** (2026-12-31): empty, under the owner's account, and asked about
+  once more. It is the only one here that leaves the PC. They cannot make a public one, and nothing
+  that is on the PC goes there with it.
+- **Hide a project, or write its description** (2026-12-31): both are taken back in the same
+  place. Hiding deletes nothing, and what waits in the project stays in the Inbox.
 - **Close, also many at once** (2026-12-30): they could empty the owner's list in one go, up
   to 400 sessions. Nothing is lost by it: a closed session is in the archive of its project,
   its work is untouched, one with a branch stays open, Undo works for a minute, and a word
@@ -652,6 +677,76 @@ merged or discarded, with the instance to name and whether that is already going
    The door is a task of its own next to the port, because without a paired device the port is
    closed and nothing wakes it. A socket that was left behind is replaced, anything else in its
    place is left alone and logged, and neither a start nor a stop waits for it.
+
+## Settings of the bot: rules that must hold
+
+`GET /api/v1/settings` is the page `#/settings`: what is set for the whole bot, as
+`BotSettings` in `app/contract/api.ts`. `bot/discord/app_settings.py` fills it in, on the loop
+and with nothing awaited, so all of it is of one moment.
+
+1. **Opening it fetches nothing.** Usage is the reading the bot has, with its age when it is
+   not of now. The sentence under it is in `plan-usage.md`.
+2. **No dollars.** They are made up on a subscription.
+3. **What changes something answers with the whole page as it is after that**, so what the
+   server says wins on every device. A value is set and not switched over, so the same request
+   twice is the same. What may happen only once has an id (rule 2 of the two doors).
+4. **A restart from here is never forced** (`POST /settings/restart`). It is
+   `runner.request_reboot` without a channel, and `runner.restart_wait` is what the page says
+   about it, also when a session asked. A second tap joins the one that waits. `/reboot`, the
+   Reboot button and the bot's own Deploy do force theirs. The minutes on the page come from the
+   constants. Nothing can call a restart off, and the page says that before the tap.
+5. **The page expects no answer only once the bot is about to stop** (`going`). A restart that
+   waits can take an hour, and no answer in that hour is something else.
+6. **Quiet hours and the brake are changed by the functions `/quiet` and `/brake` call**, and what
+   the page says of them is a reading of the same state (`quiet-hours.md`, `weekly-brake.md`).
+7. **Only the owner's own schedules can be changed** (`POST /settings/schedules` and
+   `/settings/schedules/{id}`), and what they do is in `watches.md`, "The owner's schedules".
+   Deleting one that is gone is fine, anything else about it is `stale`. A clock time and a single
+   moment go by the zone of the quiet hours, never by the one of the phone, and the page says
+   which when they differ. The form at `#/settings/schedule` reads back what it understood
+   before anything is kept: no model guesses a time out of a text.
+
+## Projects: rules that must hold
+
+Adding one is `#/add`, hiding and describing one is on its own page. What is done is in
+`bot/engine/projects.py`, which `/repo` and the wizard in Discord call too, so all three say no
+to the same things. `bot/discord/app_projects.py` is the app's side of it.
+
+1. **The app never sends a path.** `GET /projects/folders` lists what can be picked, each with an
+   id, and `POST /projects` sends that id back. `workspace.py` then makes the list again and looks
+   for it there. The id holds what the folder is on the disk, so one that was swapped for another,
+   or for a link, between showing and tapping is `stale`. There is no code that turns text from the
+   app into a place.
+2. **What is in the list**: folders one level below the roots of the wizard (`WORKSPACE_ROOTS`, or
+   where the projects are). Never a link, a name that starts with a dot, the root itself, or the
+   bot's own data. The home folder is a root only when `WORKSPACE_ROOTS` names it: every folder in
+   it would be on the phone otherwise. `/repo add` by hand still takes any path.
+3. **The disk is read off the loop with a limit** of 5 seconds, and at most three looks at once. A
+   disk that hangs is said and holds up nothing else.
+4. **A taken name is refused, a similar one is asked about**, for everybody. Until 2026-12-31
+   `/repo add` with a taken name quietly pointed that project at another folder. Taken is also a
+   name that would get the same forum name in Discord, and hidden projects count. Asked is 409
+   `similar`, and `similar_ok` goes on (`--force` in Discord).
+5. **An existing folder is taken as it is.** Nothing in it changes, no `git init` either. A new one
+   gets the project's name and an empty git repo. A folder that is there already is said and never
+   taken over.
+6. **GitHub is off, private and only for a new, empty folder.** It is the one thing here that leaves
+   the PC, so the app asks once more. Public, and pushing what is in a folder, stay with the PC and
+   Discord. When GitHub says no the project is there all the same, and the Inbox says so.
+7. **The answer comes when the project is registered.** The forum in Discord, the description and
+   GitHub follow, and what GitHub said is an outcome like that of a deploy. When Discord refuses the
+   forum nothing tries again at the next start: the first session in the project makes it. A job at
+   the start would make a second forum for a hidden project.
+8. **The project does not become the active one of Discord.** Somebody at `/repo` there would work in
+   another project than they think.
+9. **Hiding says what it does and has an Undo** (`repo-hide.md`). Not offered for the project the bot
+   runs from: its Control Room would go with it.
+10. **The description goes past the check for keys** and is written into the project itself
+   (`control-room-description.md`). An error of the disk holds a path, so the app gets a sentence of
+   its own and the log has the rest.
+
+Letting a project go (`/repo remove`) is not in the app. Its Archive, its sessions and its forum
+are found through the registration, and hiding does what is wanted from a phone.
 
 ## Pings: rules that must hold
 

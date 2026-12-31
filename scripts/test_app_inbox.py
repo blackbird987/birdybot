@@ -304,6 +304,7 @@ def new_bot(store: StateStore | None = None) -> ClaudeBot:
         for name in ("harbor", "ferry"):
             store.add_repo(name, str(folder / name))
     bot._store = store
+    bot._scheduler = None  # as before the engine is up; `test_app_schedules.py` gives it one
     bot._runner = MagicMock(tracked_ids=frozenset())
     bot.threads = {t: Thread(t) for t in (T, OTHER)}
     bot._forums = Forums(bot.threads)

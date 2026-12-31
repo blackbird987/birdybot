@@ -7,6 +7,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from bot import config
+from bot.engine import schedules
 from bot.platform.base import RequestContext
 from bot.platform.formatting import (
     EFFORT_DISPLAY,
@@ -402,14 +403,13 @@ async def on_schedule(ctx: RequestContext, text: str) -> None:
 
     elif text.startswith("delete "):
         sid = text[7:].strip()
-        if ctx.store.delete_schedule(sid):
+        if schedules.delete(ctx.store, sid):
             await ctx.messenger.send_text(ctx.channel_id, f"Schedule {sid} deleted.")
         else:
             await ctx.messenger.send_text(ctx.channel_id, f"Schedule '{sid}' not found.")
 
     elif text == "list" or not text:
-        schedules = ctx.store.list_schedules()
-        sched_text = format_schedule_list_md(schedules)
+        sched_text = format_schedule_list_md(schedules.listed(ctx.store))
         markup = ctx.messenger.markdown_to_markup(sched_text)
         await ctx.messenger.send_text(ctx.channel_id, markup)
     else:

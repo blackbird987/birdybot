@@ -183,12 +183,14 @@ export const busyHome: HomeResponse = {
       week_pct: 78, week_resets_at: NOW + 2.6 * 86400,
       scoped: [{ name: "Largest model", pct: 91, resets_at: NOW + 2.6 * 86400 }],
       fetched_at: minutesAgo(3), stale: false,
+      week_gone: 62.9, forecast: "At this pace the week is full on Wednesday.",
     },
     {
       label: "second", state: "signed_out",
       session_pct: null, session_resets_at: null,
       week_pct: 23, week_resets_at: NOW + 4.1 * 86400,
       scoped: [], fetched_at: hoursAgo(6), stale: true,
+      week_gone: null, forecast: null,
     },
   ],
   repos,
@@ -238,6 +240,7 @@ export interface RepoPage extends ActiveSessions {
   deploy: RepoResponse["deploy"];
   live_page: RepoResponse["live_page"];
   settings: RepoResponse["settings"];
+  about: RepoResponse["about"];
   voice: boolean;
   files: RepoResponse["files"];
 }
@@ -276,6 +279,7 @@ export function repoPage(name: string): RepoPage | null {
     live_page: livePageCount(name),
     // One that the bot does not know any more, only what was done in it.
     settings: name === BLANK_REPO ? null : settings(),
+    about: name === BLANK_REPO ? null : { by_hand: name === "harbor", can_hide: name !== "kettle" },
     voice: true,
     files: fileKinds,
   };

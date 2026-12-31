@@ -1,8 +1,8 @@
 import type {
-  AccountActionRequest, AccountsResponse, ActionRequest, ArchivePage, ChangeRequest, CloseRequest, CloseResponse, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
-  HoldAnswerRequest, HoldChoice, HomeResponse, LatestResponse, ItemActionRequest, LivePageResponse, LiveRowResponse, OlderResponse, Opening,
-  NameRequest, PairRequest, PairResponse, PickRequest, PinRequest, PushKeyResponse, PushRequest, PushTestRequest, PushTestResponse, PutOffRequest, PutOffResponse,
-  RepoResponse, SayRequest, SentResponse, SettingsRequest, SignInCodeRequest, StartRequest, StartResponse, ThreadResponse,
+  AccountActionRequest, AccountsResponse, ActionRequest, AddProjectRequest, AddProjectResponse, ArchivePage, BotSettings, BrakeRequest, ChangeRequest, CloseRequest, CloseResponse, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
+  HoldAnswerRequest, HoldChoice, HomeResponse, ItemActionRequest, LatestResponse, LivePageResponse, LiveRowResponse, OlderResponse, Opening,
+  NameRequest, NewScheduleRequest, PairRequest, PairResponse, PickRequest, PinRequest, ProjectFolders, ProjectRequest, ProjectResponse, PushKeyResponse, PushRequest, PushTestRequest, PushTestResponse, PutOffRequest, PutOffResponse, QuietRequest,
+  RepoResponse, RestartRequest, SayRequest, ScheduleRequest, SentResponse, SettingsRequest, SignInCodeRequest, StartRequest, StartResponse, ThreadResponse,
   UndoCloseRequest, UndoCloseResponse,
 } from "../../contract";
 import type { AppData } from "./data";
@@ -141,7 +141,8 @@ export function createClient(device: Device): { data: AppData; login: Login } {
     path: string,
     body:
       | SayRequest | PickRequest | ActionRequest | ItemActionRequest | HoldAnswerRequest | PutOffRequest | SettingsRequest | StartRequest
-      | ChangeRequest | CloseRequest | UndoCloseRequest | PinRequest | NameRequest,
+      | ChangeRequest | CloseRequest | UndoCloseRequest | PinRequest | NameRequest | RestartRequest | QuietRequest | BrakeRequest | AddProjectRequest | ProjectRequest
+      | NewScheduleRequest | ScheduleRequest,
   ): Promise<T> {
     const response = await post(path, body, askAsDevice, SEND_TIMEOUT);
     if (!response.ok) throw await refusal(response);
@@ -225,7 +226,11 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         home.inbox ??= 0;
         return home;
       },
-      repo: (name) => get<RepoResponse>(repoPath(name), true, true),
+      async repo(name) {
+        const page = await get<RepoResponse>(repoPath(name), true, true);
+        if (page) page.about ??= null;
+        return page;
+      },
       archive: (name, cursor) => get<ArchivePage>(`${repoPath(name)}/archive${query({ cursor })}`),
       latest: (name) => get<LatestResponse>(`${repoPath(name)}/latest`, true),
       livePage: (name) => get<LivePageResponse>(`${repoPath(name)}/live`, true),
@@ -268,6 +273,16 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         if (!accounts) throw new Error("There is no list of accounts");
         return accounts;
       },
+      async settings() {
+        const settings = await get<BotSettings>("settings");
+        if (!settings) throw new Error("There are no settings");
+        return settings;
+      },
+      async folders() {
+        const folders = await get<ProjectFolders>("projects/folders");
+        if (!folders) throw new Error("There is no list of folders");
+        return folders;
+      },
     },
     login: {
       device,
@@ -289,13 +304,14 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         const body: ForgetRequest = { with_added: withAdded };
         const response = await post(`devices/${id}/forget`, body, askAsDevice);
         if (!response.ok) throw await refusal(response);
-        const { gone } = (await response.json()) as ForgetResponse;
+        const { gone, schedules } = (await response.json()) as ForgetResponse;
         // The bot no longer knows this one, so nothing here may stay either.
         if (self && token !== null) {
           known.clear();
           device.drop(token);
         }
-        return gone;
+        // A bot from before it had these does not say.
+        return { gone, schedules: schedules ?? [] };
       },
       async pushKey() {
         const answer = await get<PushKeyResponse>("push");
@@ -319,6 +335,13 @@ export function createClient(device: Device): { data: AppData; login: Login } {
       aboutAccount: (account, action) => aboutAccounts(`accounts/${account}/action`, { action }),
       signInCode: (signIn, code) => aboutAccounts(`sign-in/${signIn}/code`, { code }),
       stopSignIn: (signIn) => aboutAccounts(`sign-in/${signIn}/stop`, {}),
+      setQuiet: (to) => tell<BotSettings>("settings/quiet", to),
+      setBrake: (to) => tell<BotSettings>("settings/brake", to),
+      addSchedule: (wanted) => tell<BotSettings>("settings/schedules", wanted),
+      onSchedule: (schedule, what) => tell<BotSettings>(`settings/schedules/${schedule}`, what),
+      restart: (id) => tell<BotSettings>("settings/restart", { id }),
+      addProject: (wanted) => tell<AddProjectResponse>("projects", wanted),
+      setProject: (name, what) => tell<ProjectResponse>(`${repoPath(name)}/settings`, what),
       outbox,
       pick: (threadId, id, button) => tell(`threads/${threadId}/choice`, { id, button }),
       act: (threadId, id, { action, target, from }) => tell(`threads/${threadId}/action`, { id, action, target, message_id: from ?? null }),

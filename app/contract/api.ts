@@ -47,7 +47,7 @@ export interface WaitingItem {
 }
 
 /** Something that waits for the owner without being a session. */
-export type ItemAction = "allow" | "deny" | "approve" | "deploy" | "apply" | "later" | "run" | "decline" | "got_it";
+export type ItemAction = "allow" | "deny" | "approve" | "deploy" | "apply" | "later" | "run" | "decline" | "got_it" | "run_again";
 
 export interface ItemFact {
   what: "key" | "project" | "reason" | "command" | "folder" | "changes" | "last_try" | "commits" | "question" | "working";
@@ -126,6 +126,10 @@ export interface Usage {
   fetched_at: number | null;
   /** An older reading, because the last one failed. */
   stale: boolean;
+  /** How much of the week was over at that reading, in percent. */
+  week_gone: number | null;
+  /** Where the week goes at this pace, in words. Null when that is not known. */
+  forecast: string | null;
 }
 
 export interface RepoSummary {
@@ -410,6 +414,8 @@ export interface RepoResponse extends ActiveSessions {
   } | null;
   /** What a new session here starts with. Null when none can be started. */
   settings: Settings | null;
+  /** What can be set about the project itself. Null when the bot does not have it any more. */
+  about: ProjectAbout | null;
   /** Whether the bot can write out voice clips. */
   voice: boolean;
   /** The files that can go with a message. A bot from before files has no list. */
@@ -862,6 +868,8 @@ export interface ForgetRequest {
 export interface ForgetResponse {
   /** How many are no longer let in. */
   gone: number;
+  /** The names of the schedules they made, which go on without them. */
+  schedules: string[];
 }
 
 /**
@@ -870,6 +878,261 @@ export interface ForgetResponse {
  * `sign_in` starts a `SignIn`.
  */
 export type AccountAction = "check" | "retry" | "wait" | "sign_in";
+
+/** What `GET settings` and everything set there answer: what is set for the whole bot. */
+export interface BotSettings {
+  usage: Usage[];
+  /** What the weekly brake is about to do. */
+  usage_note: string | null;
+  quiet: QuietHours;
+  /** Null when the bot is set up without one. */
+  brake: Brake | null;
+  /** Yours: the ones made here or in Discord. */
+  schedules: OwnSchedule[];
+  nudges: Nudge[];
+  bot: BotSelf;
+}
+
+/** `HH:MM`, from 00:00 to 23:59. */
+export interface QuietTimes {
+  /** @pattern ^([01][0-9]|2[0-3]):[0-5][0-9]$ */
+  start: string;
+  /** Before `start` when it is on the next day. @pattern ^([01][0-9]|2[0-3]):[0-5][0-9]$ */
+  end: string;
+}
+
+/** No pings then, and sessions decide for themselves what can be undone. */
+export interface QuietHours {
+  on: boolean;
+  /** When they are off: the ones they come back with. */
+  times: QuietTimes;
+  /** Where those times are of, like `Europe/Amsterdam`. */
+  zone: string;
+  /** What the bot is set up with, when that is something else. */
+  usual: QuietTimes | null;
+  /** They hold now, until then. */
+  until: number | null;
+  /** They would hold now, but you did something in the last `away_min` minutes. */
+  awake: boolean;
+  away_min: number;
+}
+
+/** `POST settings/quiet`: `on` is with the last times, `usual` is what the bot is set up with. */
+export type QuietRequest = { to: "on" | "off" | "usual" } | QuietTimes;
+
+/** The last part of the week is kept for you: what starts by itself waits then. */
+export interface Brake {
+  /** In percent. 0 keeps nothing. */
+  kept: number;
+  amounts: number[];
+  /** `open`: the week is not that far. `last_hours`: it starts again soon, so what is left may be used. */
+  standing: "holding" | "off" | "open" | "no_reading" | "last_hours";
+  /** Of one that holds. */
+  lifts_at: number | null;
+  /** What it holds now, like `2 sessions`. */
+  waits: string[];
+  off_until: number | null;
+  /** When the week starts again was not known, so `off_until` is a week after the tap. */
+  off_guess: boolean;
+}
+
+/** `POST settings/brake`: how much is kept, or off until the week starts again. Setting how much ends an off. */
+export type BrakeRequest = { to: "on" | "off" } | { kept: number };
+
+export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+
+/** By the clock in `QuietHours.zone`. No `days` is every day. */
+export interface AtTime {
+  /** @pattern ^([01][0-9]|2[0-3]):[0-5][0-9]$ */
+  at: string;
+  days: Weekday[];
+}
+
+export interface EverySecs {
+  /** Whole hours for one that is made here, a week at most. */
+  every_secs: number;
+}
+
+export interface OnceAt {
+  /** `YYYY-MM-DDTHH:MM`, by the clock in `QuietHours.zone`. */
+  once: string;
+}
+
+export type ScheduleWhen = AtTime | EverySecs | OnceAt;
+
+export interface ScheduleRun {
+  at: number;
+  /** `cut`: the bot stopped halfway. Null when it ran and nothing was written down about it. */
+  how: "ok" | "failed" | "cut" | null;
+  /** The start of what it answered, or why it failed. Can be empty. */
+  said: string;
+  /** You asked for that run. */
+  by_hand: boolean;
+}
+
+/** What you let the bot do by itself. */
+export interface OwnSchedule {
+  id: string;
+  /** The first line of its text. */
+  name: string;
+  text: string;
+  repo: string;
+  /** Else it may only read. */
+  change_files: boolean;
+  when: ScheduleWhen;
+  paused: boolean;
+  running: boolean;
+  /** It should have run, and waits for the weekly brake. */
+  held: boolean;
+  /** It is paused and its only moment has gone by, so going on takes a new one. */
+  over: boolean;
+  /** Null while it is paused. */
+  next: number | null;
+  last: ScheduleRun | null;
+}
+
+/** One out of a file on the bot's computer. It can only be seen here: every start puts it back. */
+export interface Nudge {
+  id: string;
+  text: string;
+  repo: string;
+  every_secs: number;
+  next: number | null;
+}
+
+/** `POST settings/schedules`. What looks like a key in the text is refused. */
+export interface NewScheduleRequest {
+  /**
+   * Like the one of `SayRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+  repo: string;
+  text: string;
+  when: ScheduleWhen;
+  change_files: boolean;
+}
+
+export type ScheduleAction = "pause" | "resume" | "run_now" | "delete";
+
+/**
+ * `POST settings/schedules/{id}`. `run_now` changes nothing about when it runs
+ * next, and does nothing while it runs already.
+ */
+export interface ScheduleRequest {
+  /**
+   * Like the one of `SayRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+  action: ScheduleAction;
+  /** With `resume`, for one that is `over`. */
+  once?: string;
+}
+
+/** The bot itself: what runs, and starting it again. */
+export interface BotSelf {
+  version: string;
+  since: number | null;
+  /** What is merged and only runs after a restart. */
+  newer: NewerVersion | null;
+  /** One that was asked for, here or by a session, and has not happened yet. */
+  restart: RestartWait | null;
+  /** What goes on now, a line each. A restart waits for all of it. */
+  works: string[];
+  /** How many minutes a restart waits for that, at most. What works still is stopped then, and goes on after it. */
+  longest_min: number;
+  /** The same for a job in the background, which can't go on after it. */
+  background_min: number;
+}
+
+export interface NewerVersion {
+  /** Null when it has the number of the one that runs. */
+  version: string | null;
+  changes: string[];
+}
+
+/**
+ * `put_off` waits for a quiet moment while everything goes on. `holding`: what
+ * starts by itself waits too. `going`: it happens now. Nothing calls it off.
+ */
+export interface RestartWait {
+  state: "put_off" | "holding" | "going";
+  since: number;
+  /** It goes ahead by then, unless a job in the background still needs longer. */
+  until: number;
+}
+
+/** `POST settings/restart`: at a quiet moment. One that waits already is joined. */
+export interface RestartRequest {
+  /**
+   * Like the one of `SayRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+}
+
+export interface ProjectAbout {
+  /** The owner wrote the description. Else it is what the project says of itself. */
+  by_hand: boolean;
+  /** False for the project the bot itself runs from. */
+  can_hide: boolean;
+}
+
+/** `GET projects/folders`: what a project can be made of. A folder goes by its id, never by where it is. */
+export interface ProjectFolders {
+  /** Where a new one can be made. Empty when the bot has no such place. */
+  roots: PickRoot[];
+  folders: PickFolder[];
+  /** Whether a new one can go to GitHub too. */
+  github: boolean;
+}
+
+export interface PickRoot {
+  id: string;
+  name: string;
+}
+
+export interface PickFolder {
+  id: string;
+  name: string;
+  /** The id of the root it is in. */
+  root: string;
+  /** The project it is already. */
+  project: string | null;
+  changed_at: number;
+}
+
+/**
+ * `POST projects`: a project of a folder that is there, by its `folder`, or of
+ * a new one with its own name, by the `root` to make it in. Answered with
+ * `similar` when the name looks like that of another project.
+ */
+export interface AddProjectRequest {
+  /**
+   * Like the one of `SayRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+  name: string;
+  folder?: string;
+  root?: string;
+  /** A private repo there as well. Only with `root`. */
+  github?: boolean;
+  /** The owner saw that it looks like another one. */
+  similar_ok?: boolean;
+}
+
+export interface AddProjectResponse {
+  repo: string;
+}
+
+/** `POST repos/{name}/settings`, one of the two. An empty description is back to what the project says of itself. */
+export type ProjectRequest = { hidden: boolean } | { description: string };
+
+export interface ProjectResponse {
+  done: true;
+}
 
 /** One of the Claude accounts the bot works with. */
 export interface ClaudeAccount {
@@ -1263,6 +1526,8 @@ export type ErrorCode =
   | "rate_limited"
   /** What was tapped is no longer open. */
   | "stale"
+  /** A new project looks like one that is there. It can be made all the same. */
+  | "similar"
   | "unavailable"
   | "internal";
 

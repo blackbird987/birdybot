@@ -11,8 +11,8 @@ import { KINDS } from "../src/lib/recorder";
 import { type Entry, type Groups, groupSessions, isFamilyActive, waitingGroup } from "../src/lib/sessions";
 import { SCHEMA_PATH } from "./generate.mjs";
 import {
-  type AccountsResponse, type ActiveSessions, type ArchivePage, type CodeResponse, type DevicesResponse, type ErrorResponse, type FamilyPage,
-  type HomeResponse, isKnownEvent, type LatestResponse, type LivePageResponse, type LiveRowResponse, type OlderResponse, type Outcome, type PushKeyResponse,
+  type AccountsResponse, type ActiveSessions, type ArchivePage, type BotSettings, type CodeResponse, type DevicesResponse, type ErrorResponse, type FamilyPage,
+  type HomeResponse, isKnownEvent, type LatestResponse, type LivePageResponse, type LiveRowResponse, type OlderResponse, type Outcome, type ProjectFolders, type PushKeyResponse,
   type PushOffResponse, type PushResponse, type PushTestResponse, type PutOffResponse, type RepoResponse,
   type SentResponse, type StartResponse, type ThreadResponse,
 } from ".";
@@ -46,6 +46,8 @@ interface Answers {
   /** A code made on a device that is in already, and who is in after it was used. */
   offer: CodeResponse;
   devices: DevicesResponse;
+  settings: BotSettings;
+  folders: ProjectFolders;
   /** One account that is out, before and while somebody signs in again. */
   accounts: AccountsResponse[];
   /** Where one of them wants its notifications, and a test the push service took and one it refused. */
@@ -115,6 +117,8 @@ describe("the server's answers", () => {
     expect(errorsOf("DevicesResponse", answers.devices)).toEqual([]);
     expect(answers.devices.devices.filter((device) => device.this)).toHaveLength(1);
     expect(answers.devices.devices.filter((device) => device.push)).toHaveLength(1);
+    expect(errorsOf("BotSettings", answers.settings)).toEqual([]);
+    expect(errorsOf("ProjectFolders", answers.folders)).toEqual([]);
     for (const page of answers.accounts) expect(errorsOf("AccountsResponse", page)).toEqual([]);
     expect(answers.accounts.map(({ sign_in }) => sign_in?.step ?? null)).toEqual([null, "code"]);
     expect(errorsOf("PushKeyResponse", answers.push.key)).toEqual([]);

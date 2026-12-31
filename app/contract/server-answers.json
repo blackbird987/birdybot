@@ -248,7 +248,9 @@
      }
     ],
     "fetched_at": 1799999960.0,
-    "stale": false
+    "stale": false,
+    "week_gone": 57.1,
+    "forecast": "At this pace the week is full on Sunday."
    }
   ],
   "repos": [
@@ -1055,6 +1057,10 @@
      ]
     }
    },
+   "about": {
+    "by_hand": false,
+    "can_hide": true
+   },
    "live_page": null,
    "voice": true,
    "files": [
@@ -1344,6 +1350,10 @@
      ]
     }
    },
+   "about": {
+    "by_hand": false,
+    "can_hide": true
+   },
    "live_page": null,
    "voice": true,
    "files": [
@@ -1481,6 +1491,10 @@
       }
      ]
     }
+   },
+   "about": {
+    "by_hand": false,
+    "can_hide": true
    },
    "live_page": null,
    "voice": true,
@@ -1620,6 +1634,10 @@
      ]
     }
    },
+   "about": {
+    "by_hand": false,
+    "can_hide": true
+   },
    "live_page": {
     "cards": 5,
     "problems": 0
@@ -1744,6 +1762,10 @@
       }
      ]
     }
+   },
+   "about": {
+    "by_hand": false,
+    "can_hide": true
    },
    "live_page": {
     "cards": 4,
@@ -7234,6 +7256,10 @@
      ]
     }
    },
+   "about": {
+    "by_hand": false,
+    "can_hide": true
+   },
    "live_page": null,
    "voice": true,
    "files": [
@@ -7850,7 +7876,9 @@
       }
      ],
      "fetched_at": 1799999960.0,
-     "stale": false
+     "stale": false,
+     "week_gone": 57.1,
+     "forecast": "At this pace the week is full on Sunday."
     }
    ],
    "repos": [
@@ -12039,7 +12067,9 @@
       }
      ],
      "fetched_at": 1799999960.0,
-     "stale": false
+     "stale": false,
+     "week_gone": 57.1,
+     "forecast": "At this pace the week is full on Sunday."
     }
    ],
    "repos": [
@@ -13358,6 +13388,10 @@
      ]
     }
    },
+   "about": {
+    "by_hand": false,
+    "can_hide": true
+   },
    "live_page": null,
    "voice": true,
    "files": [
@@ -13559,6 +13593,10 @@
       }
      ]
     }
+   },
+   "about": {
+    "by_hand": false,
+    "can_hide": true
    },
    "live_page": null,
    "voice": true,
@@ -14562,7 +14600,9 @@
       }
      ],
      "fetched_at": 1799999960.0,
-     "stale": false
+     "stale": false,
+     "week_gone": 57.1,
+     "forecast": "At this pace the week is full on Sunday."
     }
    ],
    "repos": [
@@ -16455,6 +16495,185 @@
   "link": "http://localhost:8082/#/pair/QX7M4RTB",
   "until": 1800000300.0,
   "note": "This link has no https. Voice does not work on it, and the installed apps refuse it. To switch that on, press Enable HTTPS on the DNS page of the Tailscale admin console, then run `python scripts/app_https.py on` on the bot's machine, and then ask for a new code."
+ },
+ "settings": {
+  "usage": [
+   {
+    "label": "Main",
+    "state": "ok",
+    "session_pct": 34.0,
+    "session_resets_at": 1800007200.0,
+    "week_pct": 61.0,
+    "week_resets_at": 1800259200.0,
+    "scoped": [
+     {
+      "name": "Largest model",
+      "pct": 80.0,
+      "resets_at": null
+     }
+    ],
+    "fetched_at": 1799999960.0,
+    "stale": false,
+    "week_gone": 57.1,
+    "forecast": "At this pace the week is full on Sunday."
+   }
+  ],
+  "usage_note": null,
+  "quiet": {
+   "on": true,
+   "times": {
+    "start": "23:00",
+    "end": "07:30"
+   },
+   "zone": "Europe/Amsterdam",
+   "usual": null,
+   "until": null,
+   "awake": false,
+   "away_min": 20
+  },
+  "brake": {
+   "kept": 10,
+   "amounts": [
+    0,
+    5,
+    10,
+    15,
+    20
+   ],
+   "standing": "open",
+   "lifts_at": null,
+   "waits": [],
+   "off_until": null,
+   "off_guess": false
+  },
+  "schedules": [
+   {
+    "id": "sched-1",
+    "name": "Check the tides of the week",
+    "text": "Check the tides of the week",
+    "repo": "harbor",
+    "change_files": false,
+    "when": {
+     "at": "08:00",
+     "days": []
+    },
+    "paused": false,
+    "running": false,
+    "held": false,
+    "over": false,
+    "next": 1800018000.0,
+    "last": {
+     "at": 1799931600.0,
+     "how": "failed",
+     "said": "The page of the tides did not answer within 30 seconds.",
+     "by_hand": false
+    }
+   },
+   {
+    "id": "sched-3",
+    "name": "Count the crates",
+    "text": "Count the crates\nand say which are empty.",
+    "repo": "orchard",
+    "change_files": true,
+    "when": {
+     "every_secs": 21600.0
+    },
+    "paused": false,
+    "running": true,
+    "held": false,
+    "over": false,
+    "next": 1799999880.0,
+    "last": {
+     "at": 1799978400.0,
+     "how": null,
+     "said": "",
+     "by_hand": false
+    }
+   },
+   {
+    "id": "sched-4",
+    "name": "Look at the frost of last night",
+    "text": "Look at the frost of last night",
+    "repo": "orchard",
+    "change_files": false,
+    "when": {
+     "once": "2026-01-05T07:00"
+    },
+    "paused": true,
+    "running": false,
+    "held": false,
+    "over": true,
+    "next": null,
+    "last": {
+     "at": 1799913600.0,
+     "how": "cut",
+     "said": "",
+     "by_hand": true
+    }
+   }
+  ],
+  "nudges": [
+   {
+    "id": "nudge-1",
+    "text": "Look whether the lanterns are lit.",
+    "repo": "harbor",
+    "every_secs": 604800.0,
+    "next": 1800172800.0
+   }
+  ],
+  "bot": {
+   "version": "1.4.0",
+   "since": 1799906400.0,
+   "newer": {
+    "version": "1.5.0",
+    "changes": [
+     "The berth list loads twice as fast"
+    ]
+   },
+   "restart": null,
+   "works": [],
+   "longest_min": 60,
+   "background_min": 120
+  }
+ },
+ "folders": {
+  "roots": [
+   {
+    "id": "root-1",
+    "name": "Projects"
+   }
+  ],
+  "folders": [
+   {
+    "id": "folder-1",
+    "name": "sail-loft",
+    "root": "root-1",
+    "project": null,
+    "changed_at": 1799996400.0
+   },
+   {
+    "id": "folder-2",
+    "name": "harbour",
+    "root": "root-1",
+    "project": null,
+    "changed_at": 1799989200.0
+   },
+   {
+    "id": "folder-3",
+    "name": "mill",
+    "root": "root-1",
+    "project": "mill",
+    "changed_at": 1799913600.0
+   },
+   {
+    "id": "folder-4",
+    "name": "Rope Walk 2",
+    "root": "root-1",
+    "project": null,
+    "changed_at": 1796544000.0
+   }
+  ],
+  "github": true
  },
  "accounts": [
   {

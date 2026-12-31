@@ -1042,6 +1042,8 @@ async def case_never_held() -> None:
         "discord/prompt_review.py", "discord/usage_gate.py",
         # These only tell that it holds, and never decide a start.
         "app_server/capture.py", "engine/still_to_come.py", "engine/notices.py",
+        # And these show it, and one sets it.
+        "discord/app_settings.py", "discord/app_schedules.py",
     }
     users = {str(p.relative_to(ROOT / "bot")) for p in (ROOT / "bot").rglob("*.py")
              if re.search(r"\busage_brake\b", p.read_text(encoding="utf-8"))
@@ -1340,6 +1342,9 @@ async def case_command() -> None:
     USAGE.answer = RuntimeError("no usage")
     until = await usage_brake.switch_off(bot._store)
     check(abs((until - USAGE.now()).total_seconds() - 7 * 86400) < 60, "no known reset: off for seven days", until)
+    check(usage_brake.off_is_a_guess(bot._store), "and that end is known to be a guess")
+    usage_brake._save(bot._store, off_until=until.timestamp() + 60)
+    check(not usage_brake.off_is_a_guess(bot._store), "an end that an older version sets after it is not")
 
     slash = (ROOT / "bot/discord/slash_commands.py").read_text(encoding="utf-8")
     block = slash[slash.index('name="brake"'):][:900]

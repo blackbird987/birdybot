@@ -14,6 +14,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -53,7 +54,7 @@ class Source:
         self._made_at = 0.0
         self._making: asyncio.Task[World] | None = None
         self._has_usage = self._gets_usage = False      # the world, and the one being made
-        self._usage: list[dict] = []
+        self._usage: list[Any] = []
         self._usage_task: asyncio.Task | None = None
         self.events = EventReader(events_file)
         self.pictures = pictures
@@ -109,11 +110,11 @@ class Source:
 
     async def _fetch_usage(self) -> None:
         try:
-            self._usage = public_usage(await self._read_usage())
+            self._usage = list(await self._read_usage())
         except Exception as exc:
             log.warning("App: no usage figures (%s)", type(exc).__name__)
 
-    def _build(self, cap: Capture, usage: list[dict]) -> World:
+    def _build(self, cap: Capture, usage: list[Any]) -> World:
         try:
             self._history = self._history_reader.read()
         except OSError as exc:
@@ -130,7 +131,8 @@ class Source:
         items = waiting.collect(self._store, cap.threads, now=cap.now, git=self._git, snoozed=snoozed,
                                 every=every, also=rests.asks, inbox_for=INBOX_FOR)
         return World(cap, history=self._history, log=said, items=items, snoozed=snoozed, every=every, rests=rests,
-                     git=self._git, bodies=self._read_bodies, usage=usage)
+                     git=self._git, bodies=self._read_bodies,
+                     usage=public_usage(usage, datetime.fromtimestamp(cap.now, timezone.utc)))
 
     def _read_bodies(self, ids: list[int]) -> dict[int, str]:
         try:

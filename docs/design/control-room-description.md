@@ -73,6 +73,10 @@ next to the per-repo config files that already live there (`test.json`,
 preserved on write, and one that will not parse is refused rather than
 replaced — it is committed alongside them and may hold keys written by hand.
 
+The own app writes the same file from the project's page, through the check for
+keys, and says who wrote the line it shows: the owner or the project itself. An
+empty one goes back to the automatic line, as `clear` does.
+
 This repo deliberately ships **no** `.claude/repo.json`, so it exercises the
 CLAUDE.md fallback in real use.
 

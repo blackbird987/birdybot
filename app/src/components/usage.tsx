@@ -1,14 +1,27 @@
 import type { Usage } from "../../contract";
-import { ago } from "../lib/format";
+import { ago, MINUTE, since } from "../lib/format";
+import { accountsHref } from "../lib/router";
 import { statusOf, StatusIcon } from "./status";
 
 const PROBLEM: Record<Exclude<Usage["state"], "ok">, string> = {
   signed_out: "Signed out",
-  expired: "Sign-in expired",
+  expired: "New figures after its next task",
   error: "Could not be read",
 };
 
-function Limit({ label, pct, resets, now }: { label: string; pct: number | null; resets: number | null; now: number }) {
+/** Older than this and it is worth saying of when the figures are. */
+const OLD = 30 * MINUTE;
+
+interface LimitProps {
+  label: string;
+  pct: number | null;
+  resets: number | null;
+  now: number;
+  /** How much of the week was over, which has a mark on the bar. */
+  gone?: number | null;
+}
+
+function Limit({ label, pct, resets, now, gone = null }: LimitProps) {
   return (
     <div>
       <div className="flex justify-between gap-3 text-sm">
@@ -31,10 +44,17 @@ function Limit({ label, pct, resets, now }: { label: string; pct: number | null;
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(pct)}
-          className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/8"
+          className="relative mt-1.5 h-1.5 rounded-full bg-white/8"
         >
           {/* One colour however full: the colours say how a session stands. */}
           <div className="h-full rounded-full bg-medium" style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
+          {gone !== null && (
+            <div
+              aria-hidden
+              className="absolute -top-1 h-3.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground ring-2 ring-card"
+              style={{ left: `${gone}%` }}
+            />
+          )}
         </div>
       )}
     </div>
@@ -53,14 +73,27 @@ export function UsageAccount({ usage, now }: { usage: Usage; now: number }) {
             {PROBLEM[usage.state]}
           </span>
         )}
-        {usage.stale && usage.fetched_at !== null && (
-          <span className="text-sm text-muted-foreground">figures from {ago(usage.fetched_at, now)}</span>
+        {usage.state === "signed_out" && (
+          <a href={accountsHref()} className="-my-2 inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">
+            Sign in again
+          </a>
+        )}
+        {usage.fetched_at !== null && (usage.stale || now - usage.fetched_at > OLD) && (
+          <span className="text-sm text-muted-foreground">measured {since(usage.fetched_at, now)}</span>
         )}
       </div>
       {usage.session_pct !== null && (
         <Limit label="Session" pct={usage.session_pct} resets={usage.session_resets_at} now={now} />
       )}
-      <Limit label="Week" pct={usage.week_pct} resets={usage.week_resets_at} now={now} />
+      <Limit label="Week" pct={usage.week_pct} resets={usage.week_resets_at} now={now} gone={usage.week_gone} />
+      {(usage.forecast !== null || usage.week_gone !== null) && (
+        <p className="text-sm text-medium">
+          {usage.forecast}
+          {usage.week_gone !== null && (
+            <span className="text-muted-foreground"> The mark is how far the week is: {Math.round(usage.week_gone)}%.</span>
+          )}
+        </p>
+      )}
       {usage.scoped.map(({ name, pct, resets_at }) => (
         <Limit key={name} label={name} pct={pct} resets={resets_at} now={now} />
       ))}

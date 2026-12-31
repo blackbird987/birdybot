@@ -115,7 +115,7 @@ describe("how each account is", () => {
     expect(buttons(await row("spare"))).toEqual([]);
   });
 
-  it("is reached from Devices and apps, and from what the inbox says of an account", async () => {
+  it("is reached from Settings and Devices and apps, and from what the inbox says of an account", async () => {
     waiting = [{ ...busyHome.waiting[0]!, kind: "account", key: "account:x", thread_id: null, title: "spare", repo: null, actions: [], opens: { to: "accounts", id: "" } }];
     await start(homeHref());
     expect(main().getByRole("link", { name: /spare/ }).getAttribute("href")).toBe(accountsHref());

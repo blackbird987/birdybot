@@ -42,9 +42,10 @@ from bot.app_server.access import (
     PINGS, Access, AppProblem, DevicesFull, DevicesUnreadable, LastDevice, NotPaired, Offer, Paired, Push,
     TooManyTries, with_added,
 )
+from bot.app_server.bot_settings import AtTime, Every, NewSchedule, Once, ScheduleAction, Times, When
 from bot.app_server.events import MAX_LIMIT, LogUnavailable
 from bot.app_server.inbox import (
-    ACTIONS, HELD, HOLD_CHOICES, NO_VOICE, SENT, AccountAction, Clip, File, Inbox, NotSent, Picture, Remark, Remarks, Settings, Start, State, Stayed, ToClose,
+    ACTIONS, HELD, HOLD_CHOICES, NO_VOICE, SENT, AccountAction, Clip, File, Inbox, NewProject, NotSent, Picture, Remark, Remarks, Settings, Start, State, Stayed, ToClose,
 )
 from bot.app_server.model import BadCursor, World
 from bot.app_server.offers import ITEM_ACTIONS
@@ -55,13 +56,17 @@ from bot.app_server.push import BadAddress, NoKey, Pusher
 from bot.app_server.source import Source
 from bot.app_server.tailnet import FUNNEL_HEADER, Whereabouts, may_connect, parse_address
 from bot.engine.images import MAX_IMAGE_BYTES
+from bot.engine.schedules import DAYS
+from bot.engine.usage_brake import MAX_RESERVE_PCT
 from bot.fsutil import open_contained
 from bot.pictures import TYPES, Kind, kind_of
 from bot.platform.modes import MODEL_CLEAR_WORDS, VALID_EFFORTS, VALID_MODES, normalize_model
 from bot.services.account_login import good_code
+from bot.textutil import parse_iso_utc
 
 log = logging.getLogger(__name__)
 K = TypeVar("K", bound=str)
+T = TypeVar("T")
 # aiohttp puts pieces of a broken request in its messages, so it gets a logger
 # that says nothing. What goes wrong in a handler is logged here, by type.
 SILENT_LOG = logging.getLogger("bot.app_server.aiohttp")
@@ -71,7 +76,9 @@ LIVE_PAGE_SCRIPT = config.CHECKOUT_ROOT / "scripts" / "live_page.py"
 
 SHUTDOWN_SECS = 2.0
 PAIR_BYTES = 4096
-MANY_BYTES = 64 * 1024   # a list of sessions
+MANY_BYTES = 64 * 1024   # a list of sessions, or the text of a schedule
+SCHEDULE_CHARS = 8_000
+MOST_HOURS = 7 * 24       # between two runs
 # A long message in a script that takes four bytes for each character, and JSON.
 SAY_CHARS = 16_000
 SAY_BYTES = 80_000
@@ -127,10 +134,13 @@ _NOT_NEWS = ("generated_at", "latest_id", "next_after")
 
 # The app makes one for every message, and sends it again with every retry.
 _CLIENT_ID = re.compile(r"[A-Za-z0-9_-]{16,64}")
+_CLOCK = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]", re.ASCII)
+_MOMENT = re.compile(r"2[0-9]{3}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]", re.ASCII)
 _NOT_SENT = {
     "not_found": (404, "The bot does not know this session."),
     "unavailable": (503, "The bot can't take messages right now. Try again in a moment."),
     "stale": (409, "That is out of date."),
+    "similar": (409, "There is something like that already."),
     "bad_request": (400, "That is not something this session takes."),
 }
 
@@ -255,6 +265,36 @@ async def _sent_json(request: web.Request, limit: int, *, too_long: str = "That 
     return _json_object(body)
 
 
+def _client_id(asked: dict) -> str:
+    """The app's own id of a tap: with the same one it is done once."""
+    client_id = asked.get("id")
+    if not (isinstance(client_id, str) and _CLIENT_ID.fullmatch(client_id)):
+        raise Refused(400, "bad_request", "Send an id.")
+    return client_id
+
+
+def _moment(once: Any) -> str:
+    """On the owner's clock. Whether it is still to come is for the inbox to say."""
+    if isinstance(once, str) and _MOMENT.fullmatch(once) and parse_iso_utc(once):
+        return once
+    raise Refused(400, "bad_request", "Pick a day and a time.")
+
+
+def _when(asked: Any) -> When:
+    """One of the three ways a schedule can be made here, and only that."""
+    match asked:
+        case {"at": str(at), "days": list(days), **rest} if not rest and _CLOCK.fullmatch(at):
+            if len({*map(str, days)}) == len(days) and all(day in DAYS for day in days):
+                # Every one of them is every day, and that is written one way.
+                return AtTime(at, () if len(days) == len(DAYS) else tuple(d for d in DAYS if d in days))
+        case {"every_secs": int(secs), **rest} if not rest and not isinstance(secs, bool):
+            if secs % 3600 == 0 and 1 <= secs // 3600 <= MOST_HOURS:
+                return Every(secs)
+        case {"once": once, **rest} if not rest:
+            return Once(_moment(once))
+    raise Refused(400, "bad_request", "Say when it has to run.")
+
+
 def _json_object(body: bytes) -> dict:
     try:
         value = json.loads(body)
@@ -270,6 +310,7 @@ def _not_paired() -> Refused:
                                         "or with /app pair in Discord.")
 
 
+_LONG_SCHEDULE = f"That is too long for a schedule, {SCHEDULE_CHARS:,} characters is the most."
 _NO_REMARK = "Send remarks on the parts of one answer."
 _PIECE_GONE = ("A part you made a remark on does not stand in that answer any more, so nothing was sent. "
                "Take that remark out, or make it again.")
@@ -639,6 +680,8 @@ class Api:
             "/api/v1/sends/{id}": self.send_state,
             "/api/v1/devices": self.devices,
             "/api/v1/accounts": self.accounts,
+            "/api/v1/settings": self.settings,
+            "/api/v1/projects/folders": self.project_folders,
             "/api/v1/push": self.push_key,
         }.items():
             app.router.add_get(path, handler, allow_head=False)
@@ -664,6 +707,13 @@ class Api:
         app.router.add_post("/api/v1/accounts/{id}/action", self.on_account)
         app.router.add_post("/api/v1/sign-in/{id}/code", self.sign_in_code)
         app.router.add_post("/api/v1/sign-in/{id}/stop", self.stop_sign_in)
+        app.router.add_post("/api/v1/settings/restart", self.restart)
+        app.router.add_post("/api/v1/settings/quiet", self.set_quiet)
+        app.router.add_post("/api/v1/settings/brake", self.set_brake)
+        app.router.add_post("/api/v1/settings/schedules", self.add_schedule)
+        app.router.add_post("/api/v1/settings/schedules/{id}", self.on_schedule)
+        app.router.add_post("/api/v1/projects", self.add_project)
+        app.router.add_post("/api/v1/repos/{name}/settings", self.set_project)
         app.router.add_post("/api/v1/push", self.set_push)
         app.router.add_post("/api/v1/push/off", self.end_push)
         app.router.add_post("/api/v1/push/test", self.test_push)
@@ -1146,9 +1196,7 @@ class Api:
 
     async def _send(self, request: web.Request, asked: dict,
                     send: Callable[[str], Awaitable[dict]]) -> web.Response:
-        client_id = asked.get("id")
-        if not (isinstance(client_id, str) and _CLIENT_ID.fullmatch(client_id)):
-            raise Refused(400, "bad_request", "Send an id.")
+        client_id = _client_id(asked)
         try:
             self._access.count_send(request["device"])
         except TooManyTries as exc:
@@ -1248,7 +1296,9 @@ class Api:
             raise Refused(404, "not_found", "That device was forgotten already.")
         log.info("App: %d of the devices forgotten from the app", len(gone.gone))
         self._forgotten()
-        return web.json_response({"gone": len(gone.gone)}, headers={"Cache-Control": "no-store"})
+        # What it asked for goes on by itself, and nobody sees that on this page.
+        return web.json_response({"gone": len(gone.gone), "schedules": self._inbox.schedules_of(gone.ids)},
+                                 headers={"Cache-Control": "no-store"})
 
     # --- Claude accounts ---
 
@@ -1292,6 +1342,115 @@ class Api:
     async def stop_sign_in(self, request: web.Request) -> web.Response:
         await _sent_json(request, PAIR_BYTES)
         return await self._about_accounts(request, self._inbox.stop_sign_in)
+
+    # --- Settings of the bot ---
+
+    async def settings(self, _request: web.Request) -> web.Response:
+        try:
+            now = await self._inbox.bot_settings()
+        except NotSent as exc:
+            raise _no(exc) from None
+        return web.json_response(asdict(now), headers={"Cache-Control": "no-store"})
+
+    async def _tap(self, request: web.Request, do: Callable[[], Awaitable[T]]) -> T:
+        try:
+            self._access.count_send(request["device"])
+            return await do()
+        except TooManyTries as exc:
+            raise Refused(429, "rate_limited", "That is a lot at once. Wait a moment.", exc.retry_after) from None
+        except NotSent as exc:
+            raise _no(exc) from None
+        finally:
+            self._source.drop()
+
+    async def _set(self, request: web.Request, do: Callable[[], Awaitable[None]]) -> web.Response:
+        """Answers how it all is after that, so the page needs no second question."""
+        await self._tap(request, do)
+        return await self.settings(request)
+
+    async def restart(self, request: web.Request) -> web.Response:
+        client_id = _client_id(await _sent_json(request, PAIR_BYTES))
+        return await self._set(request, lambda: self._inbox.restart(client_id))
+
+    async def set_quiet(self, request: web.Request) -> web.Response:
+        match await _sent_json(request, PAIR_BYTES):
+            case {"to": ("on" | "off" | "usual") as to, **rest} if not rest:
+                pass
+            case {"start": str(start), "end": str(end), **rest} if not rest and _CLOCK.fullmatch(start) and _CLOCK.fullmatch(end):
+                if start == end:
+                    raise Refused(400, "bad_request", "Pick two different times.")
+                to = Times(start, end)
+            case _:
+                raise Refused(400, "bad_request", "Say what quiet hours have to be.")
+        return await self._set(request, lambda: self._inbox.set_quiet(to))
+
+    async def set_brake(self, request: web.Request) -> web.Response:
+        match await _sent_json(request, PAIR_BYTES):
+            case {"to": ("on" | "off") as to, **rest} if not rest:
+                pass
+            case {"kept": int(to), **rest} if not rest and not isinstance(to, bool) and 0 <= to <= MAX_RESERVE_PCT:
+                pass
+            case _:
+                raise Refused(400, "bad_request", "Say how much of the week to keep.")
+        return await self._set(request, lambda: self._inbox.set_brake(to))
+
+    async def add_schedule(self, request: web.Request) -> web.Response:
+        asked = await _sent_json(request, MANY_BYTES, too_long=_LONG_SCHEDULE)
+        client_id, when = _client_id(asked), _when(asked.get("when"))
+        match asked:
+            case {"repo": str(repo), "text": str(text), "change_files": bool(change_files)} if text.strip():
+                if len(text) > SCHEDULE_CHARS:
+                    raise Refused(413, "bad_request", _LONG_SCHEDULE)
+                wanted = NewSchedule(repo, text.strip(), when, change_files)
+            case _:
+                raise Refused(400, "bad_request", "Send a project, what has to happen, and when.")
+        device = self._access.id_of(request["device"])
+        return await self._set(request, lambda: self._inbox.add_schedule(client_id, wanted, device))
+
+    async def on_schedule(self, request: web.Request) -> web.Response:
+        asked, sid = await _sent_json(request, PAIR_BYTES), request.match_info["id"]
+        client_id, action, once = _client_id(asked), asked.get("action"), asked.get("once")
+        if action not in get_args(ScheduleAction):
+            raise Refused(400, "bad_request", "That is not something a schedule can do.")
+        if once is not None:
+            once = _moment(once)
+        return await self._set(request, lambda: self._inbox.on_schedule(client_id, sid, action, once))
+
+    # --- Projects ---
+
+    async def project_folders(self, _request: web.Request) -> web.Response:
+        try:
+            found = await self._inbox.project_folders()
+        except NotSent as exc:
+            raise _no(exc) from None
+        return web.json_response(asdict(found), headers={"Cache-Control": "no-store"})
+
+    async def add_project(self, request: web.Request) -> web.Response:
+        """By the id of a folder that was shown. A path is never taken."""
+        asked = await _sent_json(request, PAIR_BYTES)
+        client_id, name = _client_id(asked), asked.get("name")
+        folder, root = asked.get("folder"), asked.get("root")
+        github, similar_ok = asked.get("github", False), asked.get("similar_ok", False)
+        if not (isinstance(name, str) and name and isinstance(root if folder is None else folder, str)
+                and (folder is None or root is None) and isinstance(github, bool) and isinstance(similar_ok, bool)):
+            raise Refused(400, "bad_request", "Send a name, and the folder or the place for a new one.")
+        if github and root is None:
+            raise Refused(400, "bad_request", "Only a new project can be put on GitHub from here.")
+        wanted = NewProject(name, folder, root, github, similar_ok)
+        repo = await self._tap(request, lambda: self._inbox.add_project(client_id, wanted))
+        return web.json_response({"repo": repo}, headers={"Cache-Control": "no-store"})
+
+    async def set_project(self, request: web.Request) -> web.Response:
+        """One thing at a time: whether it is hidden, or its description."""
+        asked, name = await _sent_json(request, PAIR_BYTES), request.match_info["name"]
+        match asked:
+            case {"hidden": bool(hidden), **rest} if not rest:
+                await self._tap(request, lambda: self._inbox.hide_project(name, hidden))
+            case {"description": str(text), **rest} if not rest:
+                await self._tap(request, lambda: self._inbox.describe_project(name, text))
+            case _:
+                raise Refused(400, "bad_request", "Say what to change about the project.")
+        return web.json_response({"done": True}, headers={"Cache-Control": "no-store"})
 
     # --- Pings ---
 

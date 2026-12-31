@@ -357,7 +357,7 @@ order. A build that would not move that number can wait.
 
 ## Build 6. What only Discord tells the owner, or lets them fix
 
-Status: built 2026-12-31, all five points.
+Status: built 2026-12-31 (v0.102.78), live since 2026-12-31 10:56, all five points.
 
 1. **When the PC can't be reached, the app says so.** A ping comes in through the browser's push service, also when the
    phone is not on the tailnet, and then nothing behind it opens and nothing says why. That looks like a broken app, and it
@@ -397,6 +397,8 @@ Done when: every sender in the list reaches the app in a test; a login is walked
 
 ## Build 7. Projects and settings
 
+Status: built 2026-12-31, all three points and the two ends of Build 6 ("Run again" and "Restart when idle").
+
 1. Add a project: from a folder that is already there or new, with name check, the similar-name warning, and GitHub repo off
    by default. Hide and bring back a project; edit its line of description. All of it exists in
    `bot/engine/repo_cmds.py`: call it, do not copy it.
@@ -408,6 +410,30 @@ Done when: every sender in the list reaches the app in a test; a login is walked
 
 Done when: each works against a throwaway repo folder and a scripted bot; nothing outside the workspace folders can be
 picked.
+
+**As built (31 December), where it differs from the above** (`app-server.md`, "Settings of the bot", `watches.md`, "The owner's
+schedules"):
+- **Settings stands on Home where "Devices and apps" was**, and that is one tap further now.
+- **A folder is picked from a list the bot makes, never typed as a path.** The home folder itself is not offered unless
+  `WORKSPACE_ROOTS` names it, and a folder that is a link is never offered. A folder that is there already is added as it
+  is, without `git init`, as `/repo add` does.
+- **`/repo remove` stays in Discord.** Hiding is what the owner needs from day to day, and it can be undone.
+- A taken name is refused in Discord too now, and a name may not start with a hyphen. A GitHub repo for an empty new folder is
+  made without a push, which always failed before. A project whose forum Discord refused gets it with its first session.
+- **A restart that waits can't be called off**, there or anywhere else. The page says until when it waits at the most.
+- **"In plain words" is what the form reads back, not what it takes.** The owner picks the days and the time and reads one
+  sentence before anything is kept. No model guesses a time out of a text.
+- **Schedules by clock time are new**, for `/schedule` only had intervals and one moment in UTC. The zone is that of the quiet
+  hours. A time missed while the bot was away runs once when that was less than 12 hours ago.
+- A new schedule may only read unless the owner turns on that it may change files. The nudges from `config/nudges.json` can be
+  seen and not changed, for the file puts them back at every start.
+- **A schedule goes on after the phone was forgotten**, so forgetting a device names the ones made on it. The device that
+  forgets itself is out at once and does not see that list.
+- **The forecast is given only for a week of which the reading is current.** With several accounts the brake counts as near by the
+  one with the most left, for that is where a run would go.
+- Turning the brake off from the app holds until the week starts again, by the last reading. Picking an amount while it is off
+  turns it on, as `/brake N` does.
+- `gh` and the forums of new projects were only tried with stand-ins. The first real project from the phone is the test.
 
 ## Build 8. The old conversations
 

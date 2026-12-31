@@ -629,6 +629,7 @@ async def run() -> int | None:
     if config.DISCORD_ENABLED:
         try:
             discord_bot = await _start_discord(store, runner, notifier, stop_event)
+            discord_bot._scheduler = scheduler
             platform_tasks.append(("discord", discord_bot))
             log.info("Discord platform started")
         except Exception:

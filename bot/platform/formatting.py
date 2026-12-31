@@ -23,7 +23,7 @@ from bot.platform.redact import redact_secrets  # noqa: F401  -- re-exported
 from bot.textutil import DIRECTIVE_ARGS, directive_duration, directive_kv, find_tilde_block, is_quoted_example, mask_tilde_bodies, parse_duration
 
 if TYPE_CHECKING:
-    pass
+    from bot.engine.schedules import Record
 
 
 # --- Shared Helpers ---
@@ -698,15 +698,17 @@ def format_status_md(
     return "\n".join(parts)
 
 
-def format_schedule_list_md(schedules: list[Schedule]) -> str:
-    """Format active schedules (markdown)."""
+def format_schedule_list_md(schedules: list[tuple[Schedule, Record]]) -> str:
+    """Format the schedules that are on or paused (markdown)."""
     if not schedules:
         return "No active schedules."
 
     lines = ["**Schedules**"]
-    for s in schedules:
+    for s, record in schedules:
         interval = ""
-        if s.interval_secs:
+        if record.at:
+            interval = f"{', '.join(record.days) or 'every day'} at {record.at}"
+        elif s.interval_secs:
             if s.interval_secs >= 86400:
                 interval = f"every {s.interval_secs // 86400}d"
             elif s.interval_secs >= 3600:
@@ -723,7 +725,9 @@ def format_schedule_list_md(schedules: list[Schedule]) -> str:
             interval = f"wake → <#{s.channel_id}>" if s.channel_id else "wake"
 
         next_run = ""
-        if s.next_run_at:
+        if not s.enabled:
+            next_run = " paused"
+        elif s.next_run_at:
             next_run = f" next: {s.next_run_at[:16]}"
 
         prompt_preview = s.prompt[:40] + "..." if len(s.prompt) > 40 else s.prompt

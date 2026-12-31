@@ -1,4 +1,4 @@
-import { ChevronRight, MonitorSmartphone } from "lucide-react";
+import { ChevronRight, Settings as SettingsIcon } from "lucide-react";
 import type { HomeResponse } from "../../contract";
 import { ActiveGroups, NoticeRows, OutcomeRows } from "../components/entries";
 import { FromTheBot } from "../components/from-bot";
@@ -13,7 +13,7 @@ import { fullestWeek, UsageAccount } from "../components/usage";
 import { useData, useHome } from "../lib/data";
 import { layOverHome } from "../lib/overlay";
 import { INBOX_LIST, useFrozen } from "../lib/picking";
-import { devicesHref, homeHref, type HomeView, projectsHref, type Sample } from "../lib/router";
+import { homeHref, type HomeView, projectsHref, type Sample, settingsHref } from "../lib/router";
 import { emptyInbox, groupSessions, noticesText } from "../lib/sessions";
 import { useSidebar } from "../lib/wide";
 
@@ -35,11 +35,11 @@ const More = () => (
   <nav aria-label="More" className="px-3 pt-[1.375rem]">
     <Panel className="bg-card">
       <a
-        href={devicesHref()}
+        href={settingsHref()}
         className="flex min-h-14 items-center gap-3 px-4 text-[0.9375rem] font-medium text-medium hover:bg-white/3 focus-visible:-outline-offset-2 active:bg-white/5"
       >
-        <MonitorSmartphone aria-hidden className="size-5 shrink-0 text-muted-foreground" />
-        <span className="flex-1">Devices and apps</span>
+        <SettingsIcon aria-hidden className="size-5 shrink-0 text-muted-foreground" />
+        <span className="flex-1">Settings</span>
         <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       </a>
     </Panel>
@@ -128,7 +128,11 @@ export function HomeScreen({ sample, view }: { sample: Sample; view: HomeView })
       <header className="flex items-center justify-between gap-4 px-5 pt-5">
         <div className="min-w-0">
           <h1 className="text-[1.75rem] leading-[1.1] font-bold tracking-[-0.035em]">Home</h1>
-          {week !== null && <p className="pt-0.5 text-[0.8125rem] text-muted-foreground">Week {Math.round(week)}% used</p>}
+          {week !== null && (
+            <a href={settingsHref()} className="-mx-2 -my-1.5 inline-flex min-h-11 items-center px-2 text-[0.8125rem] text-muted-foreground hover:text-foreground">
+              Week {Math.round(week)}% used
+            </a>
+          )}
         </div>
         {home && <NewSession repos={home.repos} />}
       </header>

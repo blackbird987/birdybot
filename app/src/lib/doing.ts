@@ -221,6 +221,7 @@ export const ITEM: { readonly [action in ItemAction]: Words } = {
     },
   },
   decline: { label: "Decline", asking: "Asking to decline it", going: "Declining it", done: "The other machine gets no answer" },
+  run_again: { label: "Run again", first: true, asking: "Asking to run it", going: "It runs again" },
   got_it: { label: "Got it", asking: "Asking to clear it", going: "Clearing it" },
 };
 

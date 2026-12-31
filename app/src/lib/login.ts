@@ -1,6 +1,6 @@
 import { createContext, use, useSyncExternalStore } from "react";
 import type {
-  AccountAction, AccountsResponse, ChosenSettings, CloseResponse, CodeResponse, ItemAction, KnownDevice, PushRequest, PushTestResponse, PutOffResponse,
+  AccountAction, AccountsResponse, AddProjectRequest, AddProjectResponse, BotSettings, BrakeRequest, ChosenSettings, CloseResponse, CodeResponse, ForgetResponse, ItemAction, KnownDevice, NewScheduleRequest, ProjectRequest, ProjectResponse, PushRequest, PushTestResponse, PutOffResponse, QuietRequest, ScheduleRequest,
   SentResponse, SessionAction, StartResponse, ToClose, UndoCloseResponse,
 } from "../../contract";
 import type { Moment } from "./later";
@@ -86,9 +86,10 @@ export interface Login {
   addDevice(): Promise<CodeResponse>;
   /**
    * Takes a device's way in away, and with `withAdded` that of every one it
-   * let in. This one itself is then logged out here too. Says how many went.
+   * let in. This one itself is then logged out here too. Says how many went,
+   * and which schedules of theirs go on.
    */
-  forget(device: KnownDevice, withAdded: boolean): Promise<number>;
+  forget(device: KnownDevice, withAdded: boolean): Promise<ForgetResponse>;
   /** What this browser needs to make an address for notifications of this bot. */
   pushKey(): Promise<string>;
   /** Has the bot send them to that address, for this device and no other one. Rejects like `pair`. */
@@ -103,6 +104,20 @@ export interface Login {
   signInCode(signIn: string, code: string): Promise<AccountsResponse>;
   /** Ends a login that goes on. Rejects like `pair`. */
   stopSignIn(signIn: string): Promise<AccountsResponse>;
+  /** Starts the bot again at a quiet moment, and says how its settings are then. `id` and rejecting like with `pick`. */
+  restart(id: string): Promise<BotSettings>;
+  /** Sets quiet hours, and says how all settings are then. Rejects like `pair`. */
+  setQuiet(to: QuietRequest): Promise<BotSettings>;
+  /** The same for how much of the week is kept. */
+  setBrake(to: BrakeRequest): Promise<BotSettings>;
+  /** Has the bot do something by the clock. Rejects like `pair`. */
+  addSchedule(wanted: NewScheduleRequest): Promise<BotSettings>;
+  /** Does one thing about a schedule. Rejects like `pair`, with `stale` when it is gone. */
+  onSchedule(schedule: string, what: ScheduleRequest): Promise<BotSettings>;
+  /** Makes a project of a folder, or a new one. Rejects like `pair`, with `similar` when it looks like another one. */
+  addProject(wanted: AddProjectRequest): Promise<AddProjectResponse>;
+  /** Sets one thing about a project. Rejects like `pair`. */
+  setProject(name: string, what: ProjectRequest): Promise<ProjectResponse>;
   /** What you write to a session goes through here, and what starts one. */
   outbox: Outbox;
   /** Answers an open question. `id` is from `newId`, and stays the same for another try. Rejects like `pair`. */

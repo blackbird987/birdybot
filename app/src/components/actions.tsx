@@ -297,8 +297,11 @@ const restarts = ({ kind, about }: WaitingItem): boolean =>
   kind === "update_ready" || about.some(({ what, lines }) => what === "command" && lines.join() === "self");
 
 /** What is going on with it, whoever asked for that. */
-export const itemGoing = (item: WaitingItem): string =>
-  restarts(item) ? "The bot updates and restarts" : item.kind === "peer_run_once" ? ITEM.run.going : ITEM.deploy.going;
+export function itemGoing(item: WaitingItem): string {
+  if (restarts(item)) return "The bot updates and restarts";
+  if (item.key.startsWith("notice:")) return ITEM.run_again.going;
+  return item.kind === "peer_run_once" ? ITEM.run.going : ITEM.deploy.going;
+}
 
 /** Once more, by name: which key goes to which project. */
 function handingOver({ about }: WaitingItem) {

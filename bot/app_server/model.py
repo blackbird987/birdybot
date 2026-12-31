@@ -19,6 +19,7 @@ import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from bot.app_server import offers
@@ -29,9 +30,10 @@ from bot.app_server.history import History
 from bot.app_server.resting import Rest, Rests
 from bot.app_server.text import exact_lines, plain_line
 from bot.claude.types import InstanceStatus
-from bot.engine import fresh_start, notices, owner_marks, recap, waiting
+from bot.engine import fresh_start, notices, owner_marks, quiet, recap, waiting
 from bot.engine.chain_git import BranchOffer, branch_offer
 from bot.engine.snooze import SHORT_LIST
+from bot.engine.usage_forecast import forecast
 from bot.engine.waiting import ThreadRef, WaitingItem, one_line
 from bot.platform.formatting import short_model_label
 from bot.platform.modes import EFFORT_DISPLAY, MODE_DISPLAY
@@ -138,18 +140,25 @@ def asks_for_owner(item: WaitingItem, tid: str | None, now: float) -> str | None
     return "your_turn" if item.kind in YOUR_TURN else "needs_you"
 
 
-def public_usage(accounts: Iterable[Any]) -> list[dict]:
+def public_usage(accounts: Iterable[Any], now: datetime) -> list[dict]:
     """``Usage[]``. Leaves out where an account lives and what went wrong."""
+    tz = quiet.owner_tz()
+
     def at(moment: Any) -> float | None:
         return moment.timestamp() if moment is not None else None
 
-    return [{
-        "label": one_line(a.label, 60), "state": a.state,
-        "session_pct": a.session_pct, "session_resets_at": at(a.session_resets_at),
-        "week_pct": a.week_pct, "week_resets_at": at(a.week_resets_at),
-        "scoped": [{"name": name, "pct": pct, "resets_at": at(resets)} for name, pct, resets in a.scoped],
-        "fetched_at": a.fetched_at or None, "stale": bool(a.stale),
-    } for a in accounts]
+    def one(a: Any) -> dict:
+        ahead = forecast(a, now, tz)
+        return {
+            "label": one_line(a.label, 60), "state": a.state,
+            "session_pct": a.session_pct, "session_resets_at": at(a.session_resets_at),
+            "week_pct": a.week_pct, "week_resets_at": at(a.week_resets_at),
+            "scoped": [{"name": name, "pct": pct, "resets_at": at(resets)} for name, pct, resets in a.scoped],
+            "fetched_at": a.fetched_at or None, "stale": bool(a.stale),
+            "week_gone": ahead.week_gone, "forecast": ahead.text,
+        }
+
+    return [one(a) for a in accounts]
 
 
 class World:
@@ -692,6 +701,8 @@ class World:
             "deploy": self._deploy(name),
             # A project the bot no longer has can still have sessions.
             "settings": self._settings() if name in self._cap.repos else None,
+            "about": {"by_hand": name in self._cap.by_hand, "can_hide": name not in self._cap.own}
+                     if name in self._cap.repos else None,
         }
 
     def latest(self, name: str) -> dict | None:

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal, get_args
 
 from bot.app_server.capture import Capture, Message, Miss, Run
@@ -36,7 +36,7 @@ KINDS: dict[OnAnswer, str] = {
 }
 # What can be done about a message that waits for the thread to be free.
 OnMessage = Literal["send_now", "cancel_waiting", "change"]
-ItemAction = Literal["allow", "deny", "approve", "deploy", "apply", "later", "run", "decline", "got_it"]
+ItemAction = Literal["allow", "deny", "approve", "deploy", "apply", "later", "run", "decline", "got_it", "run_again"]
 ITEM_ACTIONS: tuple[ItemAction, ...] = get_args(ItemAction)
 Opens = tuple[Literal["thread", "repo", "devices", "accounts"], str]
 About = Literal["key", "project", "reason", "command", "folder", "changes", "last_try", "commits", "question"]
@@ -228,6 +228,9 @@ def for_item(cap: Capture, key: str) -> ItemOffer | None:
         offer = ItemOffer(("apply", "later"), _about(commits="\n".join(cap.update.subjects)))
     elif kind == "notice" and (notice := cap.notices.get(key)):
         offer = ItemOffer(("got_it",), (), notice.stamp, opens=_opens(cap, notice), count=notice.count)
+        if notice.kind.name == "schedule_failed" and (runs := cap.desk.schedules.get(notice.subject)) is not None:
+            # It goes by itself once a run went well.
+            offer = replace(offer, actions=() if runs else ("run_again", "got_it"), busy=runs)
     elif kind in ("account", "login"):
         # On a page of its own: signing in takes more than a tap.
         offer = ItemOffer(opens=("accounts", account_id(rest if kind == "account" else rest.split(":", 1)[0])))

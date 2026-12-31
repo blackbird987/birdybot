@@ -79,9 +79,9 @@ describe("the projects on Home", () => {
     const [inbox, projects] = within(tabs).getAllByRole("link");
     expect(inbox!.getAttribute("aria-current")).toBe("page");
     expect(projects!.getAttribute("href")).toBe(projectsHref());
-    // Usage and the devices are still on the first side.
+    // Usage and the settings are still on the first side.
     expect(screen.getByRole("heading", { name: "Usage" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: /^Devices and apps/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Settings" })).toBeTruthy();
     await act(async () => {
       fireEvent.click(projects!);
       await new Promise((done) => setTimeout(done, 30));

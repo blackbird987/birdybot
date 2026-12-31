@@ -159,6 +159,14 @@ the like). It cannot hold the reboot up, because the wait has an end. A guest is
 too. Work that starts by itself is held. A **forced** reboot (`/reboot`, the Reboot button)
 holds both, as before, and once the bot is stopping nothing starts, whoever asks.
 
+"Restart when idle" in the app is a reboot like one of a session, without a thread to go back
+to and never forced. `runner.restart_wait()` says what a waiting one is at: put off, holding what
+starts by itself, or going, with since when and by when at the latest.
+
+A reboot that was put off is looked at again when a run ends. Until 2026-12-31 that was in
+`lifecycle` only, which a scheduled run does not go through: when one was the last thing the
+reboot waited for, it stood until its 15 minutes were over. `runner.end_task` does it too now.
+
 Every place that asks, and what it decides:
 
 - **Goes by who started it**: `query.on_text`, both starts in `step_spawn`, the plan check
