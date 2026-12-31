@@ -1,8 +1,7 @@
 import { use, useId, useState } from "react";
 import type { BotSettings, RepoSummary, ScheduleWhen, Weekday } from "../../contract";
 import { FIELD } from "../components/form";
-import { BackLink, useHasBack } from "../components/links";
-import { Content, useScroll, useTitle } from "../components/page";
+import { Content, TitledPage } from "../components/page";
 import { Choose, Problem } from "../components/part";
 import { Button } from "../components/ui/button";
 import { Switch } from "../components/ui/switch";
@@ -174,20 +173,11 @@ function Form({ now, repos, take }: { now: BotSettings; repos: readonly RepoSumm
 export function NewScheduleScreen() {
   const [loaded, take] = useBotSettings();
   const home = useHome();
-  const back = useHasBack();
-  useTitle("Add a schedule");
-  useScroll(loaded.state === "ready");
   return (
-    <main className="mx-auto max-w-2xl pb-10">
-      <header
-        className={cn("z-10 flex min-h-16 items-center gap-2 bg-background py-2.5 pe-4 tall:sticky tall:top-0", back ? "ps-1" : "ps-5")}
-      >
-        <BackLink />
-        <h1 className="text-[1.03125rem] font-semibold tracking-[-0.02em]">Add a schedule</h1>
-      </header>
+    <TitledPage title="Add a schedule" ready={loaded.state === "ready"}>
       <Content loaded={loaded}>
         {(now) => <Content loaded={home}>{({ repos }) => <Form now={now} repos={repos} take={take} />}</Content>}
       </Content>
-    </main>
+    </TitledPage>
   );
 }

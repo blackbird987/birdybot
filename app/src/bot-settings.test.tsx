@@ -19,9 +19,10 @@ Element.prototype.scrollIntoView = vi.fn();
 let bot: BotSettings;
 /** What was asked of the bot, and what it does with it: no answer without anything here. */
 let posted: { path: string; body: Record<string, unknown> }[];
-let answers: Record<string, (body: Record<string, unknown>) => [number, unknown]>;
+type Answer = [number, unknown];
+let answers: Record<string, (body: Record<string, unknown>) => Answer | Promise<Answer>>;
 
-const no = (status: number, code: string, message: string): [number, unknown] => [status, { error: { code, message } }];
+const no = (status: number, code: string, message: string): Answer => [status, { error: { code, message } }];
 
 beforeEach(() => {
   localStorage.clear();
@@ -38,7 +39,7 @@ beforeEach(() => {
       posted.push({ path, body });
       const answer = answers[path];
       if (!answer) throw new TypeError("Failed to fetch");
-      return say(...answer(body));
+      return say(...(await answer(body)));
     }
     if (path === "settings") return say(200, bot);
     if (path.startsWith("home")) return say(200, busyHome);
@@ -229,6 +230,26 @@ describe("quiet hours", () => {
     expect(posted).toEqual([]);
     await waitFor(() => expect(posted).toHaveLength(1), { timeout: 3000 });
     expect(posted[0]!.body).toEqual({ start: "23:00", end: "06:45" });
+  });
+
+  it("keeps a time that is picked while another one is on its way", async () => {
+    let first = () => {};
+    answers["settings/quiet"] = async ({ start, end }) => {
+      if (posted.length === 1) await new Promise<void>((go) => (first = go));
+      return [200, set({ times: { start: String(start), end: String(end) } })];
+    };
+    await start();
+    const from = main().getByLabelText("From");
+    const until = main().getByLabelText("Until");
+    fireEvent.change(from, { target: { value: "22:00" } });
+    fireEvent.blur(from);
+    await waitFor(() => expect(posted).toHaveLength(1));
+    fireEvent.change(until, { target: { value: "06:45" } });
+    fireEvent.blur(until);
+    await act(async () => first());
+    expect((until as HTMLInputElement).value).toBe("06:45");
+    await waitFor(() => expect(posted).toHaveLength(2), { timeout: 3000 });
+    expect(posted[1]!.body).toEqual({ start: "22:00", end: "06:45" });
   });
 
   it("says whose clock it is when the phone has another", async () => {

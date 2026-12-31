@@ -4,6 +4,7 @@ import { LoginContext, onlySample } from "../lib/login";
 import { NoteContext } from "../lib/note";
 import { newId } from "../lib/outbox";
 import { UNKNOWN, whyNotSent } from "../lib/refused";
+import { FIELD } from "./form";
 import { Button } from "./ui/button";
 
 const NAME_CHARS = 80;
@@ -78,7 +79,7 @@ export function Rename({ id: thread, title, onDone, onCancel }: {
         autoComplete="off"
         enterKeyHint="done"
         aria-describedby={said}
-        className="h-12 w-full rounded-xl bg-muted px-3.5 text-base"
+        className={FIELD}
       />
       <p id={said} role={problem === null ? undefined : "alert"} className="px-1 text-sm text-medium">
         {problem ?? "The bot never changes a name of yours."}

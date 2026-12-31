@@ -1,9 +1,9 @@
 import { ChevronRight, Folder, FolderPlus } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { AddProjectResponse, PickFolder, ProjectFolders } from "../../contract";
-import { Pick, Sure } from "../components/form";
-import { BackLink, useHasBack, WHOLE_ROW } from "../components/links";
-import { Content, useScroll, useTitle } from "../components/page";
+import { FIELD, Pick, Sure } from "../components/form";
+import { WHOLE_ROW } from "../components/links";
+import { Content, TitledPage } from "../components/page";
 import { Empty, Panel, Section } from "../components/panel";
 import { Problem } from "../components/part";
 import { Sheet, useSheet } from "../components/sheet";
@@ -95,7 +95,7 @@ function Form({ folder, found: { roots, github }, stale }: { folder: PickFolder 
         spellCheck={false}
         enterKeyHint="done"
         aria-describedby={said}
-        className="h-12 w-full rounded-xl bg-muted px-3.5 text-base"
+        className={FIELD}
       />
       <p id={said} className="px-1 text-sm text-medium">
         {folder ? "Letters, digits, - and _. Nothing in the folder changes." : "Letters, digits, - and _. The folder gets the same name."}
@@ -241,18 +241,9 @@ function Folders({ found, refresh }: { found: ProjectFolders; refresh: () => voi
 /** Makes a project of a folder that is there, or a new one. */
 export function AddScreen() {
   const [loaded, refresh] = useFolders();
-  const back = useHasBack();
-  useTitle("Add a project");
-  useScroll(loaded.state === "ready");
   return (
-    <main className="mx-auto max-w-2xl pb-10">
-      <header
-        className={cn("z-10 flex min-h-16 items-center gap-2 bg-background py-2.5 pe-4 tall:sticky tall:top-0", back ? "ps-1" : "ps-5")}
-      >
-        <BackLink />
-        <h1 className="text-[1.03125rem] font-semibold tracking-[-0.02em]">Add a project</h1>
-      </header>
+    <TitledPage title="Add a project" ready={loaded.state === "ready"}>
       <Content loaded={loaded}>{(found) => <Folders found={found} refresh={refresh} />}</Content>
-    </main>
+    </TitledPage>
   );
 }

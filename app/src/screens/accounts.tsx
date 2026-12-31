@@ -1,8 +1,7 @@
 import { ExternalLink } from "lucide-react";
 import { type FormEvent, use, useEffect, useRef, useState } from "react";
 import type { AccountAction, AccountsResponse, ClaudeAccount, SignIn } from "../../contract";
-import { BackLink, useHasBack } from "../components/links";
-import { Content, useScroll, useTitle } from "../components/page";
+import { Content, TitledPage } from "../components/page";
 import { Panel, Section } from "../components/panel";
 import { Problem, TimeLeft, useLeft } from "../components/part";
 import { Button, buttonVariants } from "../components/ui/button";
@@ -249,18 +248,9 @@ function Accounts({ now: { accounts, sign_in, why_not }, take }: { now: Accounts
 /** Whether each Claude account works, and what to do about one that does not. */
 export function AccountsScreen() {
   const [loaded, take] = useAccounts();
-  const back = useHasBack();
-  useTitle("Claude accounts");
-  useScroll(loaded.state === "ready");
   return (
-    <main className="mx-auto max-w-2xl pb-10">
-      <header
-        className={cn("z-10 flex min-h-16 items-center gap-2 bg-background py-2.5 pe-4 tall:sticky tall:top-0", back ? "ps-1" : "ps-5")}
-      >
-        <BackLink />
-        <h1 className="text-[1.03125rem] font-semibold tracking-[-0.02em]">Claude accounts</h1>
-      </header>
+    <TitledPage title="Claude accounts" ready={loaded.state === "ready"}>
       <Content loaded={loaded}>{(now) => <Accounts now={now} take={take} />}</Content>
-    </main>
+    </TitledPage>
   );
 }

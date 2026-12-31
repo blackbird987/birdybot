@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 
 from bot import config, secret_detect
 from bot.app_server.bot_settings import (
-    AtTime, Every, ScheduleRun, NewSchedule, Nudge, Once, OwnSchedule, ScheduleAction, When,
+    AtTime, Every, NewSchedule, Nudge, Once, OwnSchedule, ScheduleAction, ScheduleRun, When,
 )
 from bot.app_server.inbox import NotSent
 from bot.app_server.text import exact_lines, plain_line

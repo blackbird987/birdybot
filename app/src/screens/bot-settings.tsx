@@ -1,8 +1,7 @@
 import type { BotSettings } from "../../contract";
 import { BotVersion } from "../components/bot-restart";
 import { Brake } from "../components/brake";
-import { BackLink, useHasBack } from "../components/links";
-import { Content, useScroll, useTitle } from "../components/page";
+import { Content, TitledPage } from "../components/page";
 import { Empty, Panel, Section } from "../components/panel";
 import { LeadsOn } from "../components/part";
 import { QuietHours } from "../components/quiet-hours";
@@ -11,7 +10,6 @@ import { UsageAccount } from "../components/usage";
 import { useChanging } from "../lib/changing";
 import { useBotSettings, useData } from "../lib/data";
 import { accountsHref, devicesHref } from "../lib/router";
-import { cn } from "../lib/utils";
 
 function UsagePart({ now: { usage, usage_note } }: { now: BotSettings }) {
   const now = useData().now();
@@ -71,18 +69,9 @@ function Parts({ now, take }: { now: BotSettings; take: (now: BotSettings) => vo
 /** What is set for the whole bot, a summary per part. What there is more of has a page of its own. */
 export function BotSettingsScreen() {
   const [loaded, take] = useBotSettings();
-  const back = useHasBack();
-  useTitle("Settings");
-  useScroll(loaded.state === "ready");
   return (
-    <main className="mx-auto max-w-2xl pb-10">
-      <header
-        className={cn("z-10 flex min-h-16 items-center gap-2 bg-background py-2.5 pe-4 tall:sticky tall:top-0", back ? "ps-1" : "ps-5")}
-      >
-        <BackLink />
-        <h1 className="text-[1.03125rem] font-semibold tracking-[-0.02em]">Settings</h1>
-      </header>
+    <TitledPage title="Settings" ready={loaded.state === "ready"}>
       <Content loaded={loaded}>{(now) => <Parts now={now} take={take} />}</Content>
-    </main>
+    </TitledPage>
   );
 }

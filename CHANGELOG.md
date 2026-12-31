@@ -14,7 +14,7 @@
 - **Hide a project or bring it back, and write its description, on its own page in the app.** Hiding has an Undo. The page says whether the description is yours or the project's own.
 
 ### Changed
-- `/repo add` in Discord refuses a name that is taken, where it quietly pointed that project at another folder. A name that is like one you have is asked about once, as `/repo create` did already, and `--force` goes on. Adding the same folder again under its own name still works.
+- `/repo add` in Discord refuses a name that is taken, where it quietly pointed that project at another folder. A name that is like one you have is asked about once, as `/repo create` did already, and `--force` goes on. A new name can't start with a hyphen. Adding the same folder again under its own name still works.
 
 ### Fixed
 - Making a new project with a GitHub repo works for an empty folder. GitHub's tool refused that, because there was nothing to push yet.

@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { QuietHours as Quiet, QuietTimes } from "../../contract";
 import { type Changing, problemOf } from "../lib/changing";
 import { useData } from "../lib/data";
 import { clock, clockIn } from "../lib/format";
 import { otherClock } from "../lib/schedules";
+import { FIELD } from "./form";
 import { Part, Problem } from "./part";
 import { Button } from "./ui/button";
 import { Switch } from "./ui/switch";
@@ -17,23 +18,25 @@ const between = ({ start, end }: QuietTimes) => `${start} to ${end}`;
 function Times({ times, disabled, set }: { times: QuietTimes; disabled: boolean; set(times: QuietTimes): Promise<void> }) {
   /** What was picked here and the bot does not have yet. */
   const [picked, setPicked] = useState<QuietTimes | null>(null);
-  const waits = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(waits.current), []);
   const shown = picked ?? times;
   const same = picked !== null && picked.start === picked.end;
-  const send = (wanted: QuietTimes | null) => {
-    window.clearTimeout(waits.current);
-    if (wanted === null || wanted.start === wanted.end || disabled) return;
-    if (between(wanted) === between(times)) return setPicked(null);
-    void set(wanted).finally(() => setPicked(null));
+  const send = () => {
+    if (picked === null || same || disabled) return;
+    const done = () => setPicked((now) => (now === picked ? null : now));
+    if (between(picked) === between(times)) done();
+    else void set(picked).finally(done);
   };
+  // Once more when the bot is free again: a time picked meanwhile still has to go out.
+  useEffect(() => {
+    if (picked === null || disabled) return;
+    const waits = window.setTimeout(send, TYPING_MS);
+    return () => window.clearTimeout(waits);
+    // Not on `times`: a page that asks again must not start the wait over.
+  }, [picked, disabled]);
   const pick = (to: Partial<QuietTimes>) => {
     const wanted = { ...shown, ...to };
     // Empty while it is typed.
-    if (!wanted.start || !wanted.end) return;
-    setPicked(wanted);
-    window.clearTimeout(waits.current);
-    waits.current = window.setTimeout(() => send(wanted), TYPING_MS);
+    if (wanted.start && wanted.end) setPicked(wanted);
   };
   const field = (name: string, at: keyof QuietTimes) => (
     <label className="flex flex-1 flex-col gap-1 text-sm text-medium">
@@ -43,8 +46,8 @@ function Times({ times, disabled, set }: { times: QuietTimes; disabled: boolean;
         required
         value={shown[at]}
         onChange={(event) => pick({ [at]: event.target.value })}
-        onBlur={() => send(picked)}
-        className="h-12 w-full rounded-xl bg-muted px-3.5 text-base text-foreground tabular-nums"
+        onBlur={send}
+        className={`${FIELD} tabular-nums`}
       />
     </label>
   );

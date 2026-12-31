@@ -7,6 +7,7 @@ import { LoginContext } from "../lib/login";
 import { NoteContext } from "../lib/note";
 import { whyNotSent } from "../lib/refused";
 import { Drawer } from "./drawer";
+import { FIELD } from "./form";
 import { Problem } from "./part";
 import { Sheet, useSheet } from "./sheet";
 import { Button } from "./ui/button";
@@ -53,7 +54,7 @@ function Describe({ repo: { name, description }, byHand, close }: { repo: RepoSu
         autoComplete="off"
         enterKeyHint="done"
         aria-describedby={said}
-        className="h-12 w-full rounded-xl bg-muted px-3.5 text-base placeholder:text-muted-foreground"
+        className={`${FIELD} placeholder:text-muted-foreground`}
       />
       <p id={said} className="px-1 text-sm text-medium">
         One line. Leave it empty for what the project says of itself.

@@ -2,8 +2,7 @@ import { Download, ExternalLink, Monitor, Smartphone } from "lucide-react";
 import { type ReactNode, use, useEffect, useRef, useState } from "react";
 import type { AndroidApp, CodeResponse, DevicesResponse, KnownDevice, Pings } from "../../contract";
 import { CopyButton } from "../components/copy-button";
-import { BackLink, useHasBack } from "../components/links";
-import { Content, useScroll, useTitle } from "../components/page";
+import { Content, TitledPage } from "../components/page";
 import { Panel, Section } from "../components/panel";
 import { Choose, LeadsOn, Part, Problem, Said, TimeLeft, useLeft } from "../components/part";
 import { Sheet, useSheet } from "../components/sheet";
@@ -599,18 +598,9 @@ function Devices({ devices, android }: DevicesResponse) {
 /** Who is let in, a way to let one more in, and the apps to do that with. */
 export function DevicesScreen() {
   const loaded = useDevices();
-  const back = useHasBack();
-  useTitle("Devices and apps");
-  useScroll(loaded.state === "ready");
   return (
-    <main className="mx-auto max-w-2xl pb-10">
-      <header
-        className={cn("z-10 flex min-h-16 items-center gap-2 bg-background py-2.5 pe-4 tall:sticky tall:top-0", back ? "ps-1" : "ps-5")}
-      >
-        <BackLink />
-        <h1 className="text-[1.03125rem] font-semibold tracking-[-0.02em]">Devices and apps</h1>
-      </header>
+    <TitledPage title="Devices and apps" ready={loaded.state === "ready"}>
       <Content loaded={loaded}>{(answer) => <Devices {...answer} />}</Content>
-    </main>
+    </TitledPage>
   );
 }
