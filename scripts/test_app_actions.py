@@ -41,7 +41,7 @@ from bot.app_server.inbox import HELD, SENT
 from bot.claude.types import InstanceOrigin, InstanceStatus, Watch
 from bot.discord import deploy_flow, orchestrator, peer_turns, secret_door, taps
 from bot.discord.app_inbox import AppInbox
-from bot.engine import cmd_state, live_state, missed, peer_questions, recap
+from bot.engine import cmd_state, fresh_start, live_state, missed, peer_questions, recap
 from bot.store.records import DeployState
 
 config.USAGE_QUEUE_FILE = TMP / "queue.json"
@@ -229,6 +229,7 @@ async def test_next_step() -> None:
         ("build_and_ship", "build_and_ship", {}),
         ("tldr", "tldr", {"result_collapsed": True, "result_file": "x.md"}),
         ("where", "where", {}),
+        ("fresh_start", "fresh_start", {"context_tokens": 160_000, "context_model": "claude-opus-5-6"}),
         ("continue_anyway", "continue_anyway", {"needs_input": True, "needs_manual_verification": True}),
     ):
         async with running() as log:
@@ -241,6 +242,7 @@ async def test_next_step() -> None:
             can = offered(inbox)
             check(can.get(action) == inst.id and "continue" not in can, f"{action} is offered", can)
             check(("tldr" in can) == (action == "tldr"), "a short version only of a long answer", can)
+            check(("fresh_start" in can) == (action == "fresh_start"), "a fresh start only when there is little room", can)
             with handled() as calls:
                 got = [await refused(inbox.act(T, x, action, inst.id)) for x in (one, one)]
                 await settle()
@@ -257,6 +259,23 @@ async def test_next_step() -> None:
         short = ran(bot, branch=None, origin=InstanceOrigin.TLDR, result_collapsed=True, result_file="y.md")
         can = offered(AppInbox(bot))
         check(can.get("tldr") == can.get("where") == can.get("build_and_ship") == long.id != short.id, "a short version offers nothing itself, and what it is of still does", can)
+
+    print("\nBack to the old conversation")
+    async with running() as log:
+        bot = bot_with()
+        inst = ran(bot, branch=None, context_tokens=160_000, context_model="claude-opus-5-6")
+        inbox, one = AppInbox(bot), new_id()
+        check(await refused(inbox.act(T, new_id(), "fresh_back", inst.id)) == "stale", "nothing to go back from")
+        fresh_start._write(bot._store, T, {"record": {"old": f"sess-{T}", "at": inst.created_at, "summary": "All is done."}}, persist=False)
+        can = offered(inbox)
+        check(can.get("fresh_back") == inst.id and "fresh_start" not in can, "offered once there is a summary", can)
+        async with cmd_state._get_channel_lock(T):
+            check(await refused(inbox.act(T, new_id(), "fresh_back", inst.id)) == "stale", "not while a turn has the thread")
+        got = [await refused(inbox.act(T, x, "fresh_back", inst.id)) for x in (one, one, new_id())]
+        await settle()
+        check(got == [TAKEN, TAKEN, "stale"] and fresh_start.waiting(bot._store, T, f"sess-{T}") is None, "once, and the summary is gone", got)
+        check("fresh_start" in offered(inbox), "and it can be asked for again")
+    check([e["data"]["callback"] for e in log.events if e["kind"] == "tap" and not e["data"].get("stale")] == [f"fresh_back:{inst.id}"], "the tap is in the event log")
 
     async with running():
         bot = bot_with()

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from bot import config, reboot_requests
 from bot.procutil import run_capture
-from bot.claude.models import context_tokens_from_usage
+from bot.claude.models import NEARLY_FULL, context_fullness, context_tokens_from_usage
 from bot.claude import sandbox
 from bot.claude.auth_health import (
     REASON_BILLING_REFUSED,
@@ -51,7 +51,7 @@ from bot.platform.formatting import (
 )
 from bot.platform.recording import Pieces, buttons_data, one_event, public_meta, send_data
 from bot.engine.cmd_state import interrupted
-from bot.engine import cut_off, live_state, nothing_new, secret_scan, waiting, watches
+from bot.engine import cut_off, fresh_start, live_state, nothing_new, secret_scan, waiting, watches
 from bot.platform.redact import redact_report, session_notice, summarize_hits
 from bot.engine.directives import choices, suggest
 from bot.store import event_log, history as history_mod
@@ -731,6 +731,8 @@ async def run_instance(
         if result.result_text and not result.is_error and dispatch_directives:
             from bot.engine.images import deliver_images
             image_failures = (await deliver_images(ctx, result.result_text, inst)).failures
+        if inst.origin == InstanceOrigin.FRESH_SUMMARY:
+            display_text = f"{display_text}\n\n*{await fresh_start.settle(ctx, inst, result)}*".strip()
         await send_result(
             ctx, inst, _with_fallback_footer(display_text, result),
             silent=silent, result=result,
@@ -1093,6 +1095,22 @@ async def backfill_thread_session(ctx: RequestContext, inst: Instance) -> bool:
         return False
 
 
+def note_fresh_session(ctx: RequestContext, inst: Instance, session_id: str | None) -> None:
+    """Put the session of a run that starts fresh with a summary on its thread, as
+    soon as it has one.
+
+    Not at the end and not by ``should_bind_session``: a new session that was
+    killed or failed has the owner's message in it and the old one does not.
+    """
+    if not (inst.fresh_from and session_id and ctx.on_fresh_session):
+        return
+    try:
+        if ctx.on_fresh_session(inst, session_id):
+            ctx.session_id = session_id
+    except Exception:
+        log.exception("Could not put the fresh session of %s on its thread", inst.id)
+
+
 DECIDED_AWAY_MARKER = "decided while you were away"
 
 
@@ -1111,6 +1129,9 @@ def finalize_run(ctx: RequestContext, inst: Instance, result: RunResult) -> None
     # to resume.
     if result.session_id:
         inst.session_id = result.session_id
+    elif inst.fresh_from and not inst.session_id:
+        inst.session_id = inst.live_session_id  # a Retry goes on in it, as the thread does
+    note_fresh_session(ctx, inst, inst.session_id)
     inst.cost_usd = result.cost_usd
     inst.duration_ms = result.duration_ms
     inst.tools_used = result.tools_used
@@ -1347,9 +1368,10 @@ def make_progress_callbacks(
             return None, None
         context_pct[0] = round(pct * 100)
         severity = None
-        if pct >= 0.95:
+        fullness = context_fullness(tokens, model, inst.repo_path)
+        if fullness >= 0.95:
             severity = "crit"
-        elif pct >= 0.85:
+        elif fullness >= NEARLY_FULL:
             severity = "warn"
         # context_tokens is a snapshot (current context-window size) — safe to
         # update live. cache_read/creation are session totals owned solely by
@@ -1447,6 +1469,7 @@ def make_progress_callbacks(
         # warning) must fire regardless of display preference and must not
         # lag by up to 5s behind a rapid context spike.
         footer, severity = _compute_footer()
+        note_fresh_session(ctx, inst, inst.live_session_id)
         # Before the first await, the verbose gate and the throttle: the live
         # state follows every step, whatever the card shows.
         live_state.progress(inst.id, message, context_pct[0])

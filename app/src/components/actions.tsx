@@ -1,4 +1,4 @@
-import { Ellipsis, GitMerge, Hourglass, Split, Square } from "lucide-react";
+import { Ellipsis, GitMerge, Hourglass, MessageSquareText, Split, Square } from "lucide-react";
 import { createContext, type ReactNode, type Ref, use, useEffect, useRef, useState } from "react";
 import type { BranchAction, ItemAction, MoreAction, RestingItem, SessionAction, ThreadActions, WaitingItem } from "../../contract";
 import { askAgain, type ThreadView, useData } from "../lib/data";
@@ -265,6 +265,33 @@ function GoOn({ view: { item, actions } }: { view: ThreadView }) {
   );
 }
 
+/** Little room left in the conversation, or a summary that is ready to go on with. */
+function NearlyFull({ view: { full, actions } }: { view: ThreadView }) {
+  const acting = use(ActingContext);
+  const place = useRef<HTMLElement>(null);
+  if (!full) return null;
+  const ready = full.next === "fresh";
+  const { fresh_start, fresh_back } = SESSION;
+  const options = full.why_not === null ? offered(actions.can, ready ? { fresh_back } : { fresh_start }) : [];
+  return (
+    <Card
+      ref={place}
+      label="Room in this conversation"
+      title={ready ? "Your next message starts fresh" : "This conversation is nearly full"}
+      status={{ tone: "quiet", label: "Good to know", Icon: MessageSquareText }}
+      need={false}
+      options={options.length > 0 && <Options acting={acting} options={options} place={place} />}
+    >
+      <p className="text-[0.9375rem] text-muted-foreground wrap-anywhere">
+        {ready
+          ? "It goes to a new conversation that knows only the summary above. Nothing here is lost."
+          : "Soon it is shortened by itself, and details can get lost. You can also start fresh here, with a summary you read first."}
+      </p>
+      {full.why_not !== null && <p className="text-[0.9375rem] wrap-anywhere">Not now: {full.why_not}</p>}
+    </Card>
+  );
+}
+
 /** The bot itself restarts with this, and then nothing answers for a while. */
 const restarts = ({ kind, about }: WaitingItem): boolean =>
   kind === "update_ready" || about.some(({ what, lines }) => what === "command" && lines.join() === "self");
@@ -342,6 +369,7 @@ export function ThreadEnd({ view }: { view: ThreadView }) {
       {item && item.actions.length > 0 && <Asked key={item.key} item={item} refresh={refresh} />}
       <Wait view={view} />
       {actions.can.resolve === undefined && <GoOn view={view} />}
+      <NearlyFull view={view} />
       {gone && attempt.problem && (
         <p role="status" className="rounded-[1.125rem] bg-card p-4 text-[0.9375rem] text-medium wrap-anywhere">
           {attempt.problem}

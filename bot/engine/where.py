@@ -16,7 +16,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from bot import config
-from bot.engine import still_to_come, waiting
+from bot.engine import fresh_start, still_to_come, waiting
 from bot.engine.branch_actions import branches_in_flight
 from bot.engine.chain_git import unmerged_branch
 
@@ -47,7 +47,7 @@ async def facts(store, runner, thread_id: str, session_id: str | None) -> list[F
 
     def children() -> list[Fact]:
         return [{"title": ref.topic} for ref in idx.threads.values()
-                if ref.parent_thread_id == thread_id and _goes_on(store, runner, ref)]
+                if ref.parent_thread_id == thread_id and goes_on(store, runner, ref)]
 
     def asks() -> list[Fact]:
         found: list[waiting.WaitingItem] = []
@@ -60,7 +60,7 @@ async def facts(store, runner, thread_id: str, session_id: str | None) -> list[F
             if it.thread_id == thread_id and it.kind in waiting.KIND_BY_NAME and it.kind != "your_turn"
         ]
 
-    runs, merging = store.list_instances(all_=True), branches_in_flight()
+    runs, merging = fresh_start.runs(store), branches_in_flight()
 
     def branch() -> list[Fact]:
         run = unmerged_branch(session_id, runs, git.ahead)
@@ -78,7 +78,7 @@ async def facts(store, runner, thread_id: str, session_id: str | None) -> list[F
             *(fact for some in read.values() for fact in some)]
 
 
-def _goes_on(store, runner, ref: waiting.ThreadRef) -> bool:  # noqa: ANN001
+def goes_on(store, runner, ref: waiting.ThreadRef) -> bool:  # noqa: ANN001
     return (still_to_come.at_work(ref.thread_id, ref.session_id)
             or bool(still_to_come.of_session(store, runner, ref.thread_id, ref.session_id)))
 

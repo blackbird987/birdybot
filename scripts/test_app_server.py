@@ -953,7 +953,8 @@ async def test_pings_of_the_bot() -> None:
                 [one] = access.devices()
                 check(shown == {tid: [(one.hash, NOW)] * 2} and (status, again) == (200, 304), "a session a device got is one it has on its screen, and nothing else is", shown)
                 await phone.post("push/off", {})
-                check(json.loads((folder / "pings.json").read_text(encoding="utf-8"))["devices"] == {}, "off takes away what it was told")
+                # A look that was going on still writes it, and the next one takes it away.
+                check(await until(lambda: json.loads((folder / "pings.json").read_text(encoding="utf-8"))["devices"] == {}), "off takes away what it was told")
                 before = len(looked)
                 check(await until(lambda: len(looked) > before + 1), "and the looks go on")
             finally:
@@ -2743,6 +2744,35 @@ async def test_questions() -> None:
             check(status == 200 and got["families"], "and home still works")
 
 
+async def test_nearly_full() -> None:
+    print("\nA conversation that is nearly full")
+    with stage() as (s, t):
+        with_answers(s, t)
+        tid, inbox = t["full"], Postbox(s)
+
+        async def shown(thread: str = tid) -> tuple[dict | None, set[str]]:
+            got = (await world(s)).thread(thread, page())
+            return got["full"], {"fresh_start", "fresh_back"} & got["actions"]["can"].keys()
+
+        check(await shown() == ({"next": "old", "why_not": None}, {"fresh_start"}), "says so, and can start fresh", await shown())
+        check(await shown(t["answer"]) == (None, set()), "one with room says nothing", await shown(t["answer"]))
+        s.live(s.store.get_instance("q-7002"), tid, 5)
+        check(await shown() == (None, set()), "nor while an answer is on its way", await shown())
+        live_state.end("q-7002")
+        s.runner.tracked_ids -= {"q-7002"}
+        waits = s.waits(tid, "Wait, not yet.", 1)
+        check((await shown())[0] is None, "nor while a message waits", await shown())
+        pending.clear(waits.id)
+        wake = s.store.add_wake("Look.", tid, iso(s.now + HOUR), reason="the printer")
+        full, can = await shown()
+        check(full["next"] == "old" and "its timer for the printer" in full["why_not"] and not can, "with something to come it says why not", (full, can))
+        s.store.cancel_wakes(tid)
+        await inbox.act(tid, "fresh-0000000001", "fresh_start", "q-7002")
+        check(await shown() == ({"next": "fresh", "why_not": None}, {"fresh_back"}), "with a summary it says where the next message goes", (await shown(), wake.id))
+        await inbox.act(tid, "fresh-0000000002", "fresh_back", "q-7002")
+        check(await shown() == ({"next": "old", "why_not": None}, {"fresh_start"}), "and back", await shown())
+
+
 async def test_suggested_reply() -> None:
     print("\nA suggested reply")
     with stage() as (s, t):
@@ -4019,7 +4049,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_suggested_reply, test_remarks, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_nearly_full, test_suggested_reply, test_remarks, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
     test_events, test_nothing_new, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 
@@ -4066,6 +4096,7 @@ async def _serve(port: int, app_dir: Path, grow: bool, pushes: PushService) -> N
         print(f"A thread that is running: #/thread/{t['busy_child']}", flush=True)
         print(f"A thread with a question: #/thread/{t['question']}", flush=True)
         print(f"A long answer with everything in it: #/thread/{t['answer']}", flush=True)
+        print(f"A conversation that is nearly full: #/thread/{t['full']}", flush=True)
         print(f"A thread with pictures: #/thread/{t['pictures']}", flush=True)
         print(f"A thread with files: #/thread/{t['files']}", flush=True)
         print(f"Threads with messages that wait: #/thread/{t['msg_two']} and #/thread/{t['msg_chain']}", flush=True)

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import discord
 
 from bot.discord import channels
-from bot.engine import nothing_new
+from bot.engine import fresh_start, nothing_new
 from bot.platform.formatting import MODE_DISPLAY
 
 if TYPE_CHECKING:
@@ -93,9 +93,10 @@ async def try_apply_tags_after_run(bot: ClaudeBot, channel_id: str) -> None:
     # The newest run of this session. A check that found nothing new leaves the
     # thread with the tag it had, so that one looks further back.
     runs = bot._store.list_instances(all_=True) if info.session_id else []
-    recent = [i for i in runs[:5] if i.session_id == info.session_id]
+    now = fresh_start.current(bot._store)
+    recent = [i for i in runs[:5] if now(i.session_id) == info.session_id]
     if recent and recent[0].nothing_new:
-        recent = [i for i in runs if i.session_id == info.session_id]
+        recent = [i for i in runs if now(i.session_id) == info.session_id]
     if inst := nothing_new.newest_with_news(recent):
         new_status = "running" if inst.goes_on_by_itself else inst.status.value
         await apply_thread_tags(ch, new_status, info.origin, mode=mode)
@@ -117,7 +118,7 @@ async def try_apply_tags_after_run(bot: ClaudeBot, channel_id: str) -> None:
             if not sub_info.session_id:
                 return False
             for sub_inst in bot._store.list_instances():
-                if sub_inst.session_id == sub_info.session_id:
+                if now(sub_inst.session_id) == sub_info.session_id:
                     return sub_inst.goes_on_by_itself or sub_inst.status.value in ("queued", "running")
             return False
 

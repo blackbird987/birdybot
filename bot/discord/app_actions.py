@@ -42,7 +42,7 @@ from bot.app_server.offers import ItemAction
 from bot.discord import copies, deploy_flow, inbound, peer_turns, taps
 from bot.discord.access import AccessResult
 from bot.discord.app_files import AppFile
-from bot.engine import live_state, missed, peer_questions, pending, quiet, recap, steering, waiting, watches
+from bot.engine import fresh_start, live_state, missed, peer_questions, pending, quiet, recap, steering, waiting, watches
 from bot.engine.branch_actions import announce_branch_action, branches_in_flight
 from bot.engine.chain_git import BranchOffer, branch_offer
 from bot.engine.cmd_state import _get_channel_lock
@@ -66,6 +66,7 @@ _RESTART_SECS = 5 * 60
 _ON_BRANCH: dict[Action, str] = {"merge": "merge", "discard": "discard", "stop": "kill"}
 _STARTS: dict[Action, str] = {"retry": "retry", "continue": "continue_autopilot", "resolve": "resolve_merge",
                              "build_and_ship": "build_and_ship", "tldr": "tldr", "where": "where",
+                             "fresh_start": "fresh_start",
                              "continue_anyway": "continue_anyway"}
 _HELD: dict[Action, str] = {"start_now": "usage_run", "queue": "usage_queue", "stop_waiting": "usage_cancel"}
 _ON_MESSAGE: tuple[Action, ...] = ("send_now", "cancel_waiting")
@@ -275,6 +276,12 @@ class AppActions:
             card = tap.entry.get("msg_id")
             return self._finish(thread_id, action, tap, self._bot.messenger.strip_button_rows(
                 thread_id, card, "orch_resume:") if card else None)
+        if action == "fresh_back":
+            if not fresh_start.drop(self._bot._store, thread_id):
+                self._stale(thread_id, f"{action}:{target}")
+            self._log_tap(thread_id, f"{action}:{target}")
+            return self._bot.messenger.send_text(
+                thread_id, "Back in the old conversation. Your next message goes on in it.")
         if any(h.id == target for h in cap.held):
             return self._on_held(thread_id, action, target)
         ended = (watches.start_now if action == "start_now" else watches.stop_waiting)(self._bot._store, thread_id)
@@ -574,7 +581,7 @@ class AppActions:
         lookup = self._bot._forums.thread_to_project(thread_id)
         return branch_offer(
             lookup[1].session_id if lookup else None,
-            instances=store.list_instances(all_=True),
+            instances=fresh_start.runs(store),
             chained=store.get_all_autopilot_chains().keys(),
             running=self._bot._runner.tracked_ids,
             pending=store.list_pending_merges().keys(),
@@ -593,7 +600,8 @@ class AppActions:
                 return entry.thread_id == thread_id
         inst = self._bot._store.get_instance(instance_id)
         lookup = self._bot._forums.thread_to_project(thread_id)
-        return bool(inst and lookup and inst.session_id and inst.session_id == lookup[1].session_id)
+        return bool(inst and lookup and inst.session_id
+                    and fresh_start.current(self._bot._store)(inst.session_id) == lookup[1].session_id)
 
     # --- the thread in Discord ---
 

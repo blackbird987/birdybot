@@ -18,6 +18,7 @@ from bot.claude.types import (
     Instance, InstanceOrigin,
     InstanceStatus,
 )
+from bot.engine import fresh_start
 from bot.engine.waiting import _NOT_A_TURN
 from bot.textutil import parse_iso_utc
 
@@ -76,8 +77,9 @@ def _find_session_branch_instance(
     if not session_id:
         return None
     pool = store.list_instances(all_=True) if instances is None else instances
+    now = fresh_start.current(store)
     for inst in pool:  # newest-first
-        if inst.session_id != session_id:
+        if now(inst.session_id) != now(session_id):
             continue
         if not (inst.branch and inst.original_branch and inst.worktree_path):
             continue
@@ -112,10 +114,11 @@ def ship_candidates(
     if chained is None:
         chained = set((store.get_all_autopilot_chains() or {}).keys())
     pool = list(store.list_instances(all_=True)) if instances is None else instances
+    now = fresh_start.current(store)
     by_session: dict[str, list[Instance]] = {}
     for inst in pool:  # keeps newest-first within each session
         if inst.session_id:
-            by_session.setdefault(inst.session_id, []).append(inst)
+            by_session.setdefault(now(inst.session_id), []).append(inst)
     out: list[tuple[str, str, Instance, str]] = []
     seen_branches: set[str] = set()
     for tid, sid, topic in threads:
@@ -257,8 +260,9 @@ def _find_half_merged_instance(store, session_id: str | None) -> Instance | None
     """
     if not session_id:
         return None
+    now = fresh_start.current(store)
     return next((i for i in store.list_instances(all_=True)
-                 if i.session_id == session_id and i.branch and i.original_branch
+                 if now(i.session_id) == now(session_id) and i.branch and i.original_branch
                  and i.repo_path), None)
 
 
@@ -278,8 +282,9 @@ def _find_recoverable_session_predecessor(
     """
     if not session_id or not repo_path:
         return None
+    now = fresh_start.current(store)
     for inst in store.list_instances(all_=True):  # newest-first
-        if inst.session_id != session_id:
+        if now(inst.session_id) != now(session_id):
             continue
         if inst.repo_path != repo_path:
             continue
@@ -377,9 +382,10 @@ def _find_cut_off_build(
 def _newest_build(store, session_id: str | None, repo_path: str | None) -> Instance | None:
     if not session_id or not repo_path:
         return None
+    now = fresh_start.current(store)
     return next((
         i for i in store.list_instances(all_=True)  # newest first
-        if i.session_id == session_id and i.repo_path == repo_path
+        if now(i.session_id) == now(session_id) and i.repo_path == repo_path
         and i.origin == InstanceOrigin.BUILD
     ), None)
 

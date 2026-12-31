@@ -347,6 +347,8 @@ IN_THE_APP: dict[str, str] = {
     "/tldr": "action:tldr",
     "where": "action:where",
     "/where": "action:where",
+    "fresh_start": "action:fresh_start",
+    "/reset": "action:fresh_start",  # and with a summary, where this one starts with nothing
     "continue_autopilot": "action:continue",
     "continue_anyway": "action:continue_anyway",
     "missed": "action:missed",
@@ -415,7 +417,6 @@ IN_THE_APP: dict[str, str] = {
 
 # Which build of leave-discord.md, and what of it.
 PLANNED: dict[str, tuple[int, str]] = {
-    "/reset": (5, "start fresh with a summary"),
     "reboot_repo": (6, "deploy or restart a project whenever the owner wants"),
     "/auth": (6, "sign in to an account again"),
     "ark:claude_login": (6, "sign in to an account again"),

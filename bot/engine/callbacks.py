@@ -373,6 +373,7 @@ _WORKFLOW_ACTIONS = {
     "review_code": "on_review_code",
     "tldr": "on_tldr",
     "where": "on_where",
+    "fresh_start": "on_fresh_start",
     "commit": "on_commit",
     "autopilot": "on_autopilot",
     "autopilot_hold": "on_autopilot_hold",

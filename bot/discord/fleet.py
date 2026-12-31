@@ -46,7 +46,7 @@ import discord
 from bot import config, reboot_requests
 from bot.procutil import run_capture
 from bot.claude.types import Instance, InstanceStatus
-from bot.engine import usage_brake
+from bot.engine import fresh_start, usage_brake
 from bot.engine.steps import MergeOutcome
 from bot.platform.base import ButtonSpec
 
@@ -585,9 +585,10 @@ def _dispatch_verifies(bot: ClaudeBot, repos: list[str]) -> int:
 def _newest_instance(bot: ClaudeBot, thread_id: str, fallback_sid: str | None):
     """Newest instance for a thread's CURRENT session (replays rotate ids)."""
     lookup = bot._forums.thread_to_project(thread_id)
-    sid = (lookup[1].session_id if lookup else None) or fallback_sid
+    now = fresh_start.current(bot._store)
+    sid = (lookup[1].session_id if lookup else None) or now(fallback_sid)
     return next(
-        (i for i in bot._store.list_instances(all_=True) if sid and i.session_id == sid),
+        (i for i in bot._store.list_instances(all_=True) if sid and now(i.session_id) == sid),
         None,
     )
 

@@ -337,6 +337,13 @@ DIRECTIVE_ARGS = r"""(?>"[^"\n]*"|'[^'\n]*'|[^\]\n])"""
 DIRECTIVE_KV_RE = re.compile(r'''(\w+)=(?:"([^"]*)"|'([^']*)'|(\S+))''')
 
 
+def without_directives(text: str) -> str:
+    """Old text without what the bot would act on, for a quote in a prompt: a
+    quoted directive could ride the next answer back into the dispatcher."""
+    text = "\n".join(ln for ln in text.splitlines() if not ln.lstrip().startswith("[BOT_CMD:")).strip()
+    return re.sub(r"~~~(?:spawn|wake|watch)\s*\n.*?\n~~~", "", text, flags=re.DOTALL).strip()
+
+
 def directive_kv(args: str) -> dict[str, str]:
     """Every key=value pair in a directive's arguments; anything else is ignored."""
     return {k: (d or s or b or "") for k, d, s, b in DIRECTIVE_KV_RE.findall(args or "")}

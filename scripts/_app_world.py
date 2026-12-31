@@ -40,7 +40,7 @@ from bot.app_server.text import plain_line
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType, Watch
 from bot.discord import orchestrator
 from bot.discord.forums import ForumProject, ThreadInfo
-from bot.engine import live_state, missed, owner_marks, peer_questions, pending, snooze, steering, waiting
+from bot.engine import fresh_start, live_state, missed, owner_marks, peer_questions, pending, snooze, steering, waiting
 from bot.engine.branch_actions import announce_branch_action
 from bot.engine.cmd_state import _channel_locks, _get_channel_lock
 from bot.engine.directives import choices, suggest
@@ -68,7 +68,7 @@ class Stage:
         self.store = StateStore(folder / "state.json", folder / "results")
         self.projects: dict[str, ForumProject] = {}
         self.runner = SimpleNamespace(
-            tracked_ids=frozenset(), is_draining=False, provider=SimpleNamespace(supports_steer=True),
+            tracked_ids=frozenset(), is_draining=False, pending_reboots=list, provider=SimpleNamespace(supports_steer=True),
             active_instance_for_channel=lambda _tid: None, active_instance_for_session=lambda _sid: None)
         self.history_file = folder / "history.jsonl"
         self.log_file = folder / "events.db"
@@ -774,6 +774,17 @@ class Postbox:
         s = self._stage
         file = config.USAGE_QUEUE_FILE
         queue = json.loads(file.read_text(encoding="utf-8")) if file.exists() else []
+        if action == "fresh_back":
+            fresh_start.drop(s.store, tid)
+            s.say(tid, "message", "Back in the old conversation. Your next message goes on in it.", s.ago())
+            return
+        if action == "fresh_start":
+            run = s.run(tid, ago=s.ago(), origin=InstanceOrigin.FRESH_SUMMARY)
+            words = "**Goal**: a table of every tide of next year.\n\n**Done**: all twelve months are checked against last year's."
+            s.say(tid, "result", f"{words}\n\n*The next message here starts a new conversation, with this summary as its background.*", s.ago(),
+                  instance_id=run.id, status="completed", origin=run.origin.value, shape="inline")
+            fresh_start._write(s.store, tid, {"record": {"old": run.session_id, "at": run.created_at, "summary": words}}, persist=False)
+            return
         if action == "close":
             s.store.put_recap(tid, (s.store.get_recap(tid) or {"open_items": [], "posted_at": s.now}) | {"closed_at": iso(s.now)})
             return
@@ -1276,6 +1287,13 @@ def with_answers(s: Stage, t: dict[str, str]) -> None:
     s.say(tid, "result", text, 9 * MIN, message_id=s.id_at(9 * MIN), instance_id="q-7001", status="completed", origin="direct", shape="inline",
           meta={"Cost": "$0.7300", "Duration": "4m 12s"})
     s.suggest(tid, "q-7001", "Print 200 of them, on last year's paper", 9 * MIN)
+
+    full = t["full"] = s.thread("tidebook", "Every tide of next year", 9 * HOUR, turn=2 * HOUR, human=3 * HOUR)
+    s.say(full, "inbound", "Check December as well.", 3 * HOUR, actor="owner", source="user_message", message_id=s.id_at(3 * HOUR))
+    s.run(full, ago=2 * HOUR, id="q-7002", channel_id=full, summary="All twelve months are checked.",
+          context_tokens=158_000, context_model="claude-opus-5-6")
+    s.say(full, "result", "All twelve months are checked. Two tides in December were an hour off, and are right now.", 2 * HOUR,
+          message_id=s.id_at(2 * HOUR), instance_id="q-7002", status="completed", origin="direct", shape="inline")
 
 
 def _conversations(s: Stage, t: dict[str, str]) -> None:

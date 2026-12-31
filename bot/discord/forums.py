@@ -28,12 +28,12 @@ from bot.discord import thread_names
 from bot.discord import access as access_mod
 from bot.discord.access import load_access_config
 from bot.discord.titles import is_limit_message_title, read_ai_title
-from bot.engine import owner_marks, repo_desc
+from bot.engine import fresh_start, owner_marks, repo_desc
 from bot.engine import sessions as sessions_mod
 from bot.platform.base import RequestContext
 from bot.platform.recording import one_event, send_line
 from bot.platform.redact import redact_secrets
-from bot.textutil import parse_iso_utc
+from bot.textutil import parse_iso_utc, without_directives
 
 if TYPE_CHECKING:
     from bot.claude.types import Instance
@@ -465,8 +465,9 @@ class ForumManager:
         if lookup is None or not lookup[1].session_id or not lookup[1].last_turn_at:
             return
         info = lookup[1]
+        now = fresh_start.current(self._store)
         quiet = {round(e.timestamp(), 3) for i in self._store.list_instances(all_=True)
-                 if i.session_id == info.session_id and i.nothing_new and (e := parse_iso_utc(i.finished_at))}
+                 if now(i.session_id) == info.session_id and i.nothing_new and (e := parse_iso_utc(i.finished_at))}
         if info.last_turn_at in quiet and (before := self._last_run_ended(info)):
             info.last_turn_at = round(before, 3)
             self.save_forum_map(persist=False)
@@ -474,12 +475,16 @@ class ForumManager:
     def _last_run_ended(self, info: ThreadInfo) -> float | None:
         if not info.session_id:
             return None
+        now = fresh_start.current(self._store)
         ends = (parse_iso_utc(i.finished_at) for i in self._store.list_instances(all_=True)
-                if i.session_id == info.session_id and i.finished_at and not i.nothing_new)
+                if now(i.session_id) == info.session_id and i.finished_at and not i.nothing_new)
         return max((e.timestamp() for e in ends if e), default=None)
 
     def session_to_thread(self, session_id: str) -> tuple[str, ThreadInfo] | None:
-        """Reverse lookup: find thread for a session_id. Returns (thread_id, info)."""
+        """Reverse lookup: find thread for a session_id. Returns (thread_id, info).
+
+        Also for one the thread was in before it started fresh."""
+        session_id = fresh_start.current(self._store)(session_id)
         for proj in self._forum_projects.values():
             for tid, info in proj.threads.items():
                 if info.session_id == session_id:
@@ -834,6 +839,7 @@ class ForumManager:
                 for proj in self._forum_projects.values():
                     proj.threads.pop(tid, None)
                 owner_marks.forget(self._store, tid)
+                fresh_start.forget(self._store, tid)
 
         # Resolve the target forum
         if forum_channel_id:
@@ -923,6 +929,7 @@ class ForumManager:
         for proj in self._forum_projects.values():
             if proj.threads.pop(thread_id, None) is not None:
                 owner_marks.forget(self._store, thread_id)
+                fresh_start.forget(self._store, thread_id)
                 self.save_forum_map()
         try:
             thread = await self._fetch_thread(int(thread_id))
@@ -1626,9 +1633,10 @@ class ForumManager:
         if not info.session_id:
             return
 
+        now = fresh_start.current(self._store)
         candidates = [
             i for i in self._store.list_instances()
-            if i.session_id == info.session_id and i.summary and not i.nothing_new
+            if now(i.session_id) == info.session_id and i.summary and not i.nothing_new
         ]
         summary, inst, finalize_info = pick_archive_summary(candidates, info.topic)
         msg = redact_secrets(format_archive_entry(channel_id, summary, inst, finalize_info))
@@ -1963,6 +1971,8 @@ class ForumManager:
             for ti in proj.threads.values()
             if ti.session_id
         }
+        session_to_thread |= {before: session_to_thread[now] for before, now in
+                              fresh_start.later_ids(self._store).items() if now in session_to_thread}
 
         repos = self._store.list_repos()
         repo_path = repos.get(repo_name, "")
@@ -2210,6 +2220,23 @@ class ForumManager:
         self.save_forum_map()
         return RebindResult.ACCEPTED
 
+    def swap_thread_session(self, thread_id: str, inst: Instance, session_id: str) -> bool:
+        """The thread goes on in the session ``inst`` started fresh with a summary.
+
+        ``fresh_start.take_over`` decides: only that run, and only in the place of
+        the session it was to replace.
+        """
+        lookup = self.thread_to_project(thread_id)
+        if not lookup:
+            return False
+        _, info = lookup
+        if not fresh_start.take_over(self._store, thread_id, inst, session_id, info.session_id, persist=False):
+            return False
+        self._prime_cache.pop(thread_id, None)
+        info.session_id = session_id
+        self.save_forum_map()
+        return True
+
     def clear_thread_session(self, thread_id: str) -> str | None:
         """Unbind this thread's CLI session; the next message starts cold.
 
@@ -2227,6 +2254,7 @@ class ForumManager:
         if not lookup:
             return None
         _, info = lookup
+        fresh_start.forget(self._store, thread_id, persist=True)  # no summary, and no way back to one
         old = info.session_id
         if not old:
             return None
@@ -2266,6 +2294,7 @@ class ForumManager:
                     log.exception("Failed to post rebind-blocked notice for %s", _tid)
 
         ctx.on_session_resolved = _on_resolved
+        ctx.on_fresh_session = lambda inst, sid, _tid=thread_id: self.swap_thread_session(_tid, inst, sid)
         # mode="cold" uses the cache (single fire per spawn); mode="resume"
         # bypasses it because the briefing must reflect any new Discord
         # messages that landed since the prior compaction-triggered prime.
@@ -2349,19 +2378,7 @@ class ForumManager:
                 text = mirror.words(m.content or "") if sent else (m.content or "").strip()
                 if not text:
                     continue
-                # Strip BOT_CMD-shaped lines so quoted content cannot replay
-                # through the Tier-2 [BOT_CMD: ...] dispatcher.
-                text = "\n".join(
-                    ln for ln in text.splitlines()
-                    if not ln.lstrip().startswith("[BOT_CMD:")
-                ).strip()
-                # Drop ~~~spawn / ~~~wake / ~~~watch payload blocks — same threat model as
-                # BOT_CMD lines: a quoted directive body could otherwise re-issue
-                # a spawn/wake by riding the next response back into the
-                # dispatcher, and either way it's stale prose bloating context.
-                text = re.sub(
-                    r"~~~(?:spawn|wake|watch)\s*\n.*?\n~~~", "", text, flags=re.DOTALL,
-                ).strip()
+                text = without_directives(text)
                 # History can predate the door, or quote a value back. Off the
                 # loop, since this runs for every message on the way to a prompt.
                 text = await asyncio.to_thread(_scrub_history, text)
@@ -2604,8 +2621,9 @@ class ForumManager:
         _, info = lookup
         if not info.session_id:
             return ""
+        now = fresh_start.current(self._store)
         for inst in self._store.list_instances()[:10]:
-            if inst.session_id == info.session_id and inst.summary:
+            if now(inst.session_id) == info.session_id and inst.summary:
                 return inst.summary
         return ""
 

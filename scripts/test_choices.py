@@ -706,7 +706,7 @@ def case_turn_starts() -> None:
            "_KEEPS_CHOICE_OFFER_ORIGINS" in src[:src.find("close_offer(")])
     keeps = lifecycle._KEEPS_CHOICE_OFFER_ORIGINS
     _check("TL;DR, judge, plan check keep the offer", {
-        InstanceOrigin.TLDR, InstanceOrigin.WHERE, InstanceOrigin.JUDGE, InstanceOrigin.PLAN_CHECK} <= keeps, repr(keeps))
+        InstanceOrigin.TLDR, InstanceOrigin.WHERE, InstanceOrigin.FRESH_SUMMARY, InstanceOrigin.JUDGE, InstanceOrigin.PLAN_CHECK} <= keeps, repr(keeps))
     _check("workflow steps close the offer", not {
         InstanceOrigin.REVIEW_CODE, InstanceOrigin.DONE} & keeps, repr(keeps))
     src = inspect.getsource(query._execute_query)

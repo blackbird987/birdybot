@@ -105,6 +105,23 @@ def context_window_for(model: str | None, repo_path: str | None = None) -> int:
     return 200_000
 
 
+# The CLI summarizes a conversation by itself this many tokens before its window
+# is full. Measured for a window of 200,000 only (it does so at about 167,000);
+# for a larger one this is an assumption.
+AUTO_COMPACT_RESERVE = 33_000
+
+# From here a conversation counts as nearly full: about 150,000 of 200,000.
+NEARLY_FULL = 0.90
+
+
+def context_fullness(tokens: int | None, model: str | None, repo_path: str | None = None) -> float:
+    """How far a conversation is on its way to the CLI summarizing it by itself:
+    1.0 is where that happens, so before the window itself is full."""
+    if not tokens or tokens <= 0:
+        return 0.0
+    return tokens / (context_window_for(model, repo_path) - AUTO_COMPACT_RESERVE)
+
+
 def context_tokens_from_usage(usage: dict | None) -> int:
     """Sum the three token fields that make up the active context window.
 

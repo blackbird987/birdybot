@@ -24,7 +24,7 @@ from bot.discord.access import (
 from bot.claude.types import InstanceStatus
 from bot.discord.modals import SecretAddModal
 from bot.discord.monitoring import monitor_setup
-from bot.engine import commands, sandbox_cmds
+from bot.engine import commands, fresh_start, sandbox_cmds
 from bot.engine import sessions as sessions_mod
 from bot.platform.formatting import (
     EFFORT_USAGE, MODE_DISPLAY, VALID_MODES, format_age, model_suggestions,
@@ -811,8 +811,9 @@ def setup(bot: ClaudeBot) -> None:
 
         # Find the most recent instance for this session
         source_inst = None
+        now = fresh_start.current(bot._store)
         for inst in bot._store.list_instances():
-            if inst.session_id == info.session_id:
+            if now(inst.session_id) == info.session_id:
                 source_inst = inst
                 break
 

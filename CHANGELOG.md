@@ -9,12 +9,14 @@
 - **You can reply to a part of an answer.** Tap a paragraph or a point, type or say your remark, and go on to the next one. They stand under the parts they are about and go as one message, so the session knows which remark belongs where. They stay on your device until you send them. "Reply to a part" under an answer does the same with buttons.
 - **A message you write without a connection goes by itself, and arrives once.** It stands under "Not sent yet" until the app is open and the bot answers. After an hour it asks first, and one the bot refused never goes by itself. The same holds for new sessions, pictures, files and recordings.
 - **"Where are we?" at any session that rests.** One tap, and the session says in three short parts what is done, what still comes and what waits for you. The bot tells it what is true at that moment: a paused chain, a timer, a branch that is not merged, a helper at work. In Discord it is `/where`. It changes nothing and leaves every button where it was.
+- **Start fresh with a summary, for a conversation that is nearly full.** The app says so at the end of the conversation, before the session starts to forget by itself. A tap and the session writes a summary, you read it, and your next message goes to a new conversation that knows only that. Until then "Go on in the old one" undoes it. It says why when it can't be done now, such as work that is not merged.
 - **Code has colours in the app,** and a session named in an answer is a link that opens it.
 
 ### Changed
 - **Sessions write for the app now, not only for Discord.** The first lines hold the answer and the rest goes under short headings. There is no number of characters to stay under any more, and tables, a list inside a list and marked blocks are allowed.
 - The check on long answers looks at how they are built (do the first lines stand on their own, are there headings) instead of at how long they are.
 - **Discord's copy of an answer splits between two parts, not through one.** A table, a point with what stands under it, a quote and a code block stay whole when they fit in one message. A code block that is cut keeps its colours. The short card and Expand follow the same rule.
+- The bot warns about a full conversation from the point where Claude Code really starts to shorten it, not from a share of the whole window.
 - **Marked blocks and deep headings read well in Discord.** A result, a warning and a decision for you start with that word in bold. A table that is too wide becomes points without dashes.
 
 ### Fixed

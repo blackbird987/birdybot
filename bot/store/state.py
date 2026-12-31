@@ -1109,6 +1109,9 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         new_inst.crash_cut = inst.crash_cut
         if inst.session_id:
             new_inst.session_id = inst.session_id
+        else:
+            # It never got into the new session it was to start, so this one does.
+            new_inst.fresh_from = inst.fresh_from
         if inst.branch:
             new_inst.branch = inst.branch
             new_inst.original_branch = inst.original_branch

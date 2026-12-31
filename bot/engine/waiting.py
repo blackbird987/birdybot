@@ -32,7 +32,7 @@ from bot.claude.types import (
     LIMIT_CANCELLED, LIMIT_FAILED, LIMIT_MAX, LIMIT_WAIT, NOT_A_TURN, InstanceOrigin,
     InstanceStatus,
 )
-from bot.engine import owner_marks
+from bot.engine import fresh_start, owner_marks
 from bot.engine.snooze import Snoozes
 from bot.platform.redact import redact_secrets
 from bot.procutil import run_capture
@@ -713,7 +713,7 @@ _READERS: tuple[tuple[str, Callable[[_Ctx], Iterable[WaitingItem]]], ...] = (
 
 def _context(store, idx: ThreadIndex, now: float, git: GitReader) -> _Ctx:  # noqa: ANN001
     try:
-        insts = _snapshot(lambda: store.list_instances(all_=True))
+        insts = _snapshot(lambda: fresh_start.runs(store))
     except Exception:
         insts = []
     latest: dict = {}

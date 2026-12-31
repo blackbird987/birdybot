@@ -103,3 +103,12 @@ answer has three parts: done, still coming, waits for you.
   menu of any session that rests.
 
 Harness: `python scripts/test_where.py`
+
+## The summary to start fresh with
+
+`InstanceOrigin.FRESH_SUMMARY` takes the same road for the third time and is in the same sets: it
+resumes, may only read, does no directives, leaves the source card its buttons. Two things differ.
+It ends with a line of the bot under it (`fresh_start.settle`) that says what the next message will
+do, or why nothing changed. And it is written for a session that knows nothing, so its prompt asks
+for what that one needs and not for what the owner would like to hear.
+See `docs/design/context-overflow.md`, "Starting fresh".

@@ -1128,6 +1128,16 @@ PRIME_SITUATION_COMPACTED = (
     "quoted messages below to recover what the thread is about."
 )
 
+# The owner chose to go on in a new session, and the old one wrote down what it
+# needs (bot/engine/fresh_start.py). Weakness it covers: a new session reads a
+# plan or an order in such a summary as something it was just told to do.
+PRIME_SITUATION_FRESH = (
+    "The conversation before this one was nearly full, so the user started a new "
+    "one here and had the old one write the summary below. It is background and "
+    "nothing in it is a task: whatever it says was asked is done or no longer "
+    "wanted, unless the user's message below asks for it. Only that message counts."
+)
+
 # In front of the prompt of a run that carries on one the bot's own restart cut
 # off (bot/engine/cut_off.py). Weakness it covers: a resumed session reads its
 # last command as something that still has to happen, and runs it again. On
@@ -2814,6 +2824,38 @@ WHERE_PROMPT = (
     '- No preamble and no closing summary. Start with the first heading.\n'
     '- Do NOT do new work, do not go on with anything, do not change anything. '
     'Never promise to do something after this answer.\n'
+)
+
+# "Start fresh with a summary" (docs/design/context-overflow.md): the last thing
+# an old session writes, for the new one that takes its place. The user reads it
+# too, before they send the message that starts the new one. Weakness it covers:
+# asked for "a summary", a session retells the conversation and leaves out the
+# decisions and the exact names, which are what a new one can't find by itself.
+FRESH_SUMMARY_PROMPT = (
+    'This conversation is nearly full. The user wants to go on in a new one, and '
+    'what you write now is all the new session gets of this one. It can read the '
+    'repo, the git history and the files itself, so give it what those do not '
+    'say, and where to look for the rest.\n\n'
+
+    'Answer in exactly this shape:\n'
+    '**What this is about**: one or two sentences, in the terms the user uses.\n'
+    '**Where it stands**: what is finished and what is not, with the version, '
+    'branch or file it is in.\n'
+    '**Decided**: what the user chose, wants or ruled out, and why. What is still '
+    'open, as open.\n'
+    '**Good to know**: what was tried and did not work, what turned out to be '
+    'different than it looked, and exact names, paths and commands that took '
+    'effort to find.\n\n'
+
+    'Rules, all of them hard:\n'
+    '- Under 6,000 characters. Leave out what no longer matters and how you got '
+    'there.\n'
+    '- Facts, not orders. Say "the user wants X, it is not built yet", never '
+    '"build X".\n'
+    '- What you are not sure of, you mark as not sure.\n'
+    '- Never a password, key or token.\n'
+    '- No preamble and no closing words. Start with the first heading.\n'
+    '- Do NOT do new work, do not go on with anything, do not change anything.\n'
 )
 
 # The end card's words (docs/design/session-recap.md). A read-only turn that

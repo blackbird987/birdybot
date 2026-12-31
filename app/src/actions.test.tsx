@@ -147,6 +147,37 @@ describe("what an answer offers", () => {
     expect(window.location.hash).toBe(threadHref(TALK.id));
   });
 
+  it("starts fresh when there is little room, and you stay to read the summary", async () => {
+    page = { actions: can({ fresh_start: "q-1" }), full: { next: "old", why_not: null } };
+    await enter();
+    expect(card("Room in this conversation").textContent).toContain("nearly full");
+    tap("Start fresh with a summary");
+    await waitFor(() => expect(told).toEqual([{ path, id: ID, action: "fresh_start", target: "q-1", message_id: null }]));
+    await news();
+    expect(window.location.hash).toBe(threadHref(TALK.id));
+  });
+
+  it("goes back to the old conversation until a message is sent", async () => {
+    page = { actions: can({ fresh_back: "q-1" }), full: { next: "fresh", why_not: null } };
+    await enter();
+    expect(card("Room in this conversation").textContent).toContain("Your next message starts fresh");
+    tap("Go on in the old one");
+    await waitFor(() => expect(told).toEqual([{ path, id: ID, action: "fresh_back", target: "q-1", message_id: null }]));
+  });
+
+  it("says why it can't start fresh now, and has no button for it", async () => {
+    page = { actions: can({ fresh_start: "q-1" }), full: { next: "old", why_not: "Its work is not merged yet." } };
+    await enter();
+    expect(card("Room in this conversation").textContent).toContain("Not now: Its work is not merged yet.");
+    noButton("Start fresh with a summary");
+  });
+
+  it("says nothing about room while there is some, or with a bot from before this", async () => {
+    page = { actions: can({ where: "q-1" }), full: null };
+    await enter();
+    expect(screen.queryByRole("region", { name: "Room in this conversation" })).toBeNull();
+  });
+
   it("shows neither on another answer than the one they are about", async () => {
     page = { actions: can({ build_and_ship: "q-2", tldr: "q-2", where: "q-2" }) };
     await enter();

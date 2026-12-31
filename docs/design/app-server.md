@@ -453,6 +453,10 @@ Each new button is a decision about this paragraph, so it changes with it:
 - **Where are we?** (2026-12-31): the session tells in a few lines what is done, what is
   running and what waits for the owner. It can change nothing, and all of it could be read
   already.
+- **Start fresh** (2026-12-31): they could have a conversation go on in a new one that knows only a
+  summary. Only when it is nearly full and nothing of it is still to come, and until the next
+  message "Go on in the old one" undoes it. After that the old conversation is still there to
+  read, but the session no longer knows it.
 - **This got past everything** (2026-12-30): they could spoil a count that only says how well
   the checks work. Nothing acts on it by itself.
 

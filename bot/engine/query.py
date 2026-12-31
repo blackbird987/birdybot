@@ -11,6 +11,7 @@ from bot.claude import sandbox
 from bot.claude.types import InstanceStatus, InstanceType
 from bot.engine import (
     cut_off,
+    fresh_start,
     lifecycle,
     live_state,
     nothing_new,
@@ -250,6 +251,14 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
     # From before the priming, which a replay gets anew.
     replay_entry = _replay_entry(ctx, vault.strip_literals(prompt))
 
+    # The old session wrote a summary to start a new one with, and nothing happened
+    # in it since. That summary is all the briefing there is.
+    fresh = fresh_start.waiting(ctx.store, ctx.channel_id, resume_session)
+    if fresh:
+        resume_session = None
+        prompt = fresh_start.prompt_with(fresh, prompt)
+        log.info("Starting fresh in channel %s, with a summary of %d chars", ctx.channel_id, len(fresh.summary))
+
     # Context priming. Two trigger paths:
     #   "cold"   — no resumable session at all (fresh thread, post-account-swap,
     #              post-scrub).  Lightweight ~500-token brief.
@@ -261,7 +270,7 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
     # zero extra tokens — important for prompt-cache hit rate on long threads.
     prime_briefing: str | None = None
     prime_mode: str | None = None
-    if ctx.maybe_prime_briefing is not None:
+    if ctx.maybe_prime_briefing is not None and not fresh:
         if not resume_session:
             prime_mode = "cold"
         else:
@@ -354,6 +363,7 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
         ctx.spawn_depth_inherit = 0
     if resume_session:
         inst.session_id = resume_session
+    inst.fresh_from = fresh.old if fresh else None
     async with lifecycle.starting(ctx, inst):
         inst.status = InstanceStatus.RUNNING
         inst.replay_entry = replay_entry
@@ -382,7 +392,7 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
             except Exception:
                 pass
     else:
-        label = "processing..."
+        label = "starting fresh with the summary..." if fresh else "processing..."
     escaped = ctx.messenger.escape(inst.display_id())
     handle = await lifecycle.first_card(ctx, inst, f"⏳ {escaped} {label}")
     async with lifecycle.starting(ctx, inst, handle):

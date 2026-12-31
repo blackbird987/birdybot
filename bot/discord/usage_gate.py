@@ -40,7 +40,7 @@ from bot import config, replay_queue
 from bot.claude.types import InstanceStatus
 from bot.discord import interactions as interactions_mod
 from bot.discord.attachments import prepare_replayed_prompt, refresh_image_retention
-from bot.engine import cut_off, usage_brake
+from bot.engine import cut_off, fresh_start, usage_brake
 from bot.platform.base import RequestContext
 
 log = logging.getLogger(__name__)
@@ -73,6 +73,7 @@ def stale_retry_reason(entry: dict, store) -> str | None:
         return None
     queued_at = parse_iso_utc(entry.get("created_at"))
     original_at = parse_iso_utc(original.created_at)
+    now = fresh_start.current(store)
     for inst in store.list_instances(all_=True):
         if inst.id == original.id:
             continue
@@ -85,7 +86,7 @@ def stale_retry_reason(entry: dict, store) -> str | None:
             return f"it was already re-run as {inst.id}"
         if (
             original.session_id
-            and inst.session_id == original.session_id
+            and now(inst.session_id) == now(original.session_id)
             and inst.status == InstanceStatus.COMPLETED
             and created is not None
             and original_at is not None

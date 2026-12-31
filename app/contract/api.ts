@@ -485,6 +485,8 @@ export interface StartedSession {
  * `resume`: a parent whose helpers are done. `resolve`: a merge that failed.
  * `branch`: a new session that knows all of this one, and leaves it alone.
  * `where`: the session says what is done, what still comes and what waits for the owner.
+ * `fresh_start`: the session writes a summary, and the next message starts a new
+ * conversation with it. `fresh_back`: that message goes on in the old one after all.
  * The next three are about the run they name, the last answer: `build_and_ship`
  * has its plan built and merged, `tldr` writes a short version of a long one,
  * and `continue_anyway` has a chain go past the check that stopped it. That one
@@ -492,7 +494,7 @@ export interface StartedSession {
  */
 export type MoreAction =
   | "start_now" | "stop_waiting" | "queue" | "retry" | "continue" | "resume" | "resolve" | "close" | "branch"
-  | "build_and_ship" | "tldr" | "where" | "continue_anyway";
+  | "build_and_ship" | "tldr" | "where" | "fresh_start" | "fresh_back" | "continue_anyway";
 
 /** What `ThreadActions.missed` offers about one answer. */
 export type AnswerAction = "missed" | "missed_meaning" | "missed_narrow" | "missed_bug";
@@ -596,6 +598,16 @@ export interface ThreadResponse {
   linked?: { [thread: string]: string };
   /** Null when there is none, or while something runs. A bot from before this leaves it out. */
   suggested?: SuggestedReply | null;
+  /** Null when there is room, or while something runs. A bot from before this leaves it out. */
+  full?: FullConversation | null;
+}
+
+/** A conversation that is nearly full, so that it is summarized by itself soon. */
+export interface FullConversation {
+  /** Where the next message goes: on in this one, or to a new one with the summary. */
+  next: "old" | "fresh";
+  /** Why it can't start fresh now. */
+  why_not: string | null;
 }
 
 /** A reply the last answer suggests. It is only shown: nothing sends it but the owner. */

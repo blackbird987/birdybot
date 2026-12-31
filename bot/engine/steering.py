@@ -29,7 +29,7 @@ from datetime import datetime, timezone
 from typing import Any, NamedTuple
 
 from bot.claude.types import InstanceOrigin, InstanceStatus, KillOutcome, RunResult
-from bot.engine import lifecycle, live_state, pending
+from bot.engine import fresh_start, lifecycle, live_state, pending
 from bot.engine.branch_actions import branches_in_flight
 from bot.engine.cmd_state import _channel_locks, _get_channel_lock
 from bot.engine.pending import STEER_HEADER, PendingPrompt
@@ -415,8 +415,9 @@ def _merges(bot: Bot, thread_id: str, sessions: set[str]) -> bool:
     if waiting and _resolver_in_flight(bot, waiting[0]):
         return True
     in_flight = branches_in_flight()
+    now = fresh_start.current(bot.store)
     return bool(in_flight) and any(
-        inst.session_id in sessions and (inst.repo_name or "", inst.branch or "") in in_flight
+        now(inst.session_id) in sessions and (inst.repo_name or "", inst.branch or "") in in_flight
         for inst in bot.store.list_instances(all_=True))
 
 

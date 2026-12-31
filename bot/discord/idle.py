@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 import discord
 
 from bot.discord import thread_names
+from bot.engine import fresh_start
 
 if TYPE_CHECKING:
     from bot.discord.bot import ClaudeBot
@@ -26,7 +27,7 @@ def _channel_has_running_task(bot: ClaudeBot, channel_id: str) -> bool:
     _, info = lookup
     if not info.session_id:
         return False
-    for inst in bot._store.list_instances():
+    for inst in fresh_start.runs(bot._store):
         if inst.session_id == info.session_id and inst.status == InstanceStatus.RUNNING:
             return True
     return False
