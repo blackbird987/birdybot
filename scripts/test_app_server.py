@@ -72,6 +72,7 @@ from _app_world import (  # noqa: E402
     iso,
     png,
     with_actions,
+    with_answers,
     with_files,
     with_items,
     with_messages,
@@ -2737,6 +2738,24 @@ async def test_questions() -> None:
             check(status == 200 and got["families"], "and home still works")
 
 
+async def test_named_threads() -> None:
+    print("\nOther threads that an answer names")
+    with stage() as (s, t):
+        with_answers(s, t)
+        here, other, unknown = t["answer"], t["named"], "900000000000000999"
+        reader = EventReader(s.log_file)
+        w = await world(s)
+        check(w.thread(here, reader.page(here))["linked"] == {other: "A cover for the booklet"}, "a number that is a thread has its title")
+        s.say(here, "card", f"<#{t['parent']}>", 5, title="Done", fields=[["Next", f"https://discord.com/channels/1/{t['question']}/5"]],
+              description=f"{unknown} and {here} and 1{other}5 and x{t['closed']}")
+        got = w.thread(here, reader.page(here))["linked"]
+        check(set(got) == {other, t["parent"], t["question"], t["closed"]},
+              "in every text and in each way to write one, but not this thread, an unknown one or part of a longer number", got)
+        s.info(t["closed"])[1].topic = f"The key is {KEY}"
+        check(KEY not in json.dumps((await world(s)).thread(here, reader.page(here))), "and no secret comes along in a title")
+        check(w.thread(t["named"], reader.page(t["named"]))["linked"] == {}, "nothing named, nothing told")
+
+
 async def broken_question(*_a: object) -> None:
     raise RuntimeError(f"a path and a key: {KEY}")
 
@@ -3876,7 +3895,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
     test_events, test_nothing_new, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 
@@ -3904,6 +3923,7 @@ async def _serve(port: int, app_dir: Path, grow: bool, pushes: PushService) -> N
         with_pictures(s, t, inbox)
         with_files(s, t, inbox)
         with_older(s, t, inbox)
+        with_answers(s, t)
         inbox.old_secs = 0.8
         access, source = Access(TMP / "serve.json"), s.source(2.0)
         pusher = Pusher(TMP / "key.json", hosts=(pushes.host,), tls=pushes.trusts)
@@ -3921,6 +3941,7 @@ async def _serve(port: int, app_dir: Path, grow: bool, pushes: PushService) -> N
         print(f"Invented sessions, on this machine only: {(await server.pair()).link}", flush=True)
         print(f"A thread that is running: #/thread/{t['busy_child']}", flush=True)
         print(f"A thread with a question: #/thread/{t['question']}", flush=True)
+        print(f"A long answer with everything in it: #/thread/{t['answer']}", flush=True)
         print(f"A thread with pictures: #/thread/{t['pictures']}", flush=True)
         print(f"A thread with files: #/thread/{t['files']}", flush=True)
         print(f"Threads with messages that wait: #/thread/{t['msg_two']} and #/thread/{t['msg_chain']}", flush=True)

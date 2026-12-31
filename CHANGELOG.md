@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+- **A long answer in the app opens with what matters and folds the rest under its headings.** A tap opens a part, and it stays open on that device. A part with a decision or a warning in it is never folded. Copy gives the whole answer.
+- **A result, a warning and a decision for you stand out in an answer.** Only the decision is amber, like everything else that waits on you.
+- **Code has colours in the app,** and a session named in an answer is a link that opens it.
+
 ### Changed
 - **Discord's copy of an answer splits between two parts, not through one.** A table, a point with what stands under it, a quote and a code block stay whole when they fit in one message. A code block that is cut keeps its colours. The short card and Expand follow the same rule.
 - **Marked blocks and deep headings read well in Discord.** A result, a warning and a decision for you start with that word in bold. A table that is too wide becomes points without dashes.

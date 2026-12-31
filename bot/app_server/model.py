@@ -15,8 +15,9 @@ Text goes out redacted first and cut after, always.
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -63,6 +64,10 @@ _WAITS = frozenset({"late_wait", "owner_wait"})
 YOUR_TURN = _WAITS | {"open_items", "decided_away", "your_turn"}
 # What the session said last says more than what the list has about it.
 _SAID = frozenset({"your_turn", "question", "choice_pick", "decided_away"})
+
+
+# As a number, in ``<#id>`` or in an address of Discord: the digits are the same.
+_THREAD_ID = re.compile(r"(?<!\d)\d{17,20}(?!\d)")
 
 
 class BadCursor(ValueError):
@@ -685,8 +690,27 @@ class World:
             "family": self._family(tid), "actions": self._actions(tid),
             "settings": self._settings(self._threads[tid]),
             "waiting": [self._message(m) for m in self._cap.messages if m.thread_id == tid],
-            "interrupt": self._interrupt(tid),
+            "interrupt": self._interrupt(tid), "linked": self._linked(tid, page.events),
         }
+
+    def _linked(self, tid: str, events: list[dict]) -> dict[str, str]:
+        """What the other threads are called that these texts name. The app makes a
+        link of those and of nothing else, so an id we do not know stays a number."""
+        def texts(of: Any) -> Iterator[str]:
+            if isinstance(of, str):
+                yield of
+            elif isinstance(of, (list, tuple)):
+                for one in of:
+                    yield from texts(one)
+
+        found: dict[str, str] = {}
+        for event in events:
+            data = event.get("data") or {}
+            for text in texts([event.get("body"), data.get("description"), data.get("fields")]):
+                for other in _THREAD_ID.findall(text):
+                    if other != tid and other in self._threads:
+                        found[other] = self.title(other)
+        return found
 
     def _message(self, message: Message) -> dict:
         return {

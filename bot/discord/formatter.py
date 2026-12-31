@@ -124,7 +124,7 @@ def _unmask_code_blocks(text: str, chunks: list[str]) -> str:
 #
 # GitHub's marked blocks: three meanings, and the word says which. Five words,
 # because sessions know all five. The app draws the same three
-# (app/src/components/remark.ts).
+# (app/src/lib/remark.ts).
 _MARKS = {
     "note": "Result", "tip": "Result",
     "warning": "Watch out", "caution": "Watch out",

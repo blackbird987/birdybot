@@ -588,6 +588,11 @@ export interface ThreadResponse {
   voice: boolean;
   /** The files that can go with a message. A bot from before files has no list. */
   files: FileKind[];
+  /**
+   * What the other threads are called that the texts in `events` name, by id: as
+   * a number, or the way Discord links to one. A bot from before this leaves it out.
+   */
+  linked?: { [thread: string]: string };
 }
 
 /**

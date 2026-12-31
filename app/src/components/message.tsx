@@ -6,7 +6,7 @@ import { newId } from "../lib/outbox";
 import { Refused, whyNotSent } from "../lib/refused";
 import { cn } from "../lib/utils";
 import { Gallery } from "./gallery";
-import { Markdown } from "./markdown";
+import { AnswerText, Markdown } from "./markdown";
 import { SentFile } from "./sent-files";
 import { statusOf, StatusIcon } from "./status";
 
@@ -103,7 +103,10 @@ export function MessageBody({ item, text = item.body }: { item: ContentItem; tex
           <span className="min-w-0 wrap-anywhere">{item.title}</span>
         </h3>
       )}
-      {text && <Markdown text={text} as={item.type === "answer" ? "answer" : titled ? "inside" : "plain"} />}
+      {text && item.type === "answer" && <AnswerText id={item.key} text={text} />}
+      {text && item.type !== "answer" && (
+        <Markdown text={text} as={titled ? "inside" : item.type === "said" && !item.automated ? "said" : "plain"} />
+      )}
       {item.type === "answer" && item.errorText && (
         <pre
           tabIndex={0}

@@ -1233,6 +1233,23 @@ def with_older(s: Stage, t: dict[str, str], inbox: Postbox) -> None:
           message_id=done, status="completed")
 
 
+A_WHOLE_ANSWER = Path(__file__).resolve().parent.parent / "app" / "fixtures" / "texts" / "whole.md"
+
+
+def with_answers(s: Stage, t: dict[str, str]) -> None:
+    """One more project, with an answer that has everything an answer can have."""
+    s.project("tidebook", "The yearly booklet with the tides, on paper.")
+    cover = t["named"] = s.thread("tidebook", "A cover for the booklet", 3 * DAY, turn=2 * DAY, human=2 * DAY)
+    s.say(cover, "result", "The cover has the lighthouse on it now.", 2 * DAY, message_id=s.id_at(2 * DAY), status="completed")
+    tid = t["answer"] = s.thread("tidebook", "Print the booklet", 5 * HOUR, turn=9 * MIN, human=31 * MIN)
+    asked = s.id_at(31 * MIN)
+    s.say(tid, "inbound", "Can it go to the printer?", 31 * MIN, actor="owner", source="user_message", message_id=asked, message_ids=[asked])
+    text = A_WHOLE_ANSWER.read_text(encoding="utf-8").replace("900000000000000301", cover)
+    s.run(tid, ago=9 * MIN, id="q-7001", summary="The booklet can go to the printer on Monday.")
+    s.say(tid, "result", text, 9 * MIN, message_id=s.id_at(9 * MIN), instance_id="q-7001", status="completed", origin="direct", shape="inline",
+          meta={"Cost": "$0.7300", "Duration": "4m 12s"})
+
+
 def _conversations(s: Stage, t: dict[str, str]) -> None:
     """The log starts ten hours ago, so older threads have nothing in it."""
     s.say("", "gap", "", 9.5 * HOUR, dropped=3)

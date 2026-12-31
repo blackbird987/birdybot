@@ -1928,6 +1928,13 @@
             "$ref": "#/definitions/FileKind"
           },
           "description": "The files that can go with a message. A bot from before files has no list."
+        },
+        "linked": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "What the other threads are called that the texts in `events` name, by id: as a number, or the way Discord links to one. A bot from before this leaves it out."
         }
       },
       "required": [

@@ -246,7 +246,7 @@ no way around the policy.
 
 ## Build 4. Steering a session that is at work
 
-Status: built 2026-12-30.
+Status: built 2026-12-30 (v0.102.76), live since 2026-12-31 00:14.
 
 1. While a session works, the message field offers two ways: "Send after this" (today's behaviour) and "Interrupt now" (what
    Steer does in Discord, 35 times since 12 November). Steer's code moves out of the Discord layer into one function both

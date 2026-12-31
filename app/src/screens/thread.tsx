@@ -6,10 +6,12 @@ import {
   ActingContext, AnswerOffers, BranchFrom, MissedContext, MissedMenu, SessionMenu, sessionOffer, StopRun, ThreadEnd, useSessionAct,
 } from "../components/actions";
 import { Composer, OnTheWay } from "../components/composer";
+import { CopyButton } from "../components/copy-button";
 import { FamilySheet } from "../components/family-sheet";
 import { GalleryContext } from "../components/gallery";
 import { LaterButton } from "../components/later";
 import type { Heading } from "../components/links";
+import { LinkedContext } from "../components/markdown";
 import { Ask, Flags, MessageBody, type Pick, PickContext } from "../components/message";
 import { FoldArrow, GlidingTitle, Unfold, useFold, useSteadyFold } from "../components/motion";
 import { type Side, ToNewest, useNewest } from "../components/newest";
@@ -196,6 +198,8 @@ function Steps({ block, live, open: whole }: { block: StepsBlock; live: LiveSess
   );
 }
 
+const NONE_LINKED = {};
+
 /** `pictures`: what was posted with it. */
 function Answer({ item, pictures }: { item: AnswerItem; pictures: readonly FilesItem[] }) {
   const asks = isOpenQuestion(item);
@@ -213,6 +217,7 @@ function Answer({ item, pictures }: { item: AnswerItem; pictures: readonly Files
           {item.meta.Duration && `, took ${item.meta.Duration}`}
           {cost !== null && `, ${dollars(cost)}`}
         </Time>
+        <CopyButton text={item.body} whole="Copy the whole answer" />
         {item.messageId !== null && <BranchFrom message={item.messageId} />}
         {item.instanceId !== null && <MissedMenu run={item.instanceId} />}
       </div>
@@ -671,9 +676,11 @@ export function ThreadScreen({ id, family: familyOpen, picture }: { id: string; 
       <div className="flex-1">
         <PickContext value={pick}>
           <GalleryContext value={id}>
-            <Content loaded={loaded} footer>
-              {(value) => value && <Thread view={value} act={act} />}
-            </Content>
+            <LinkedContext value={view?.linked ?? NONE_LINKED}>
+              <Content loaded={loaded} footer>
+                {(value) => value && <Thread view={value} act={act} />}
+              </Content>
+            </LinkedContext>
           </GalleryContext>
         </PickContext>
       </div>

@@ -804,6 +804,25 @@ events have one, with width and height when they are known, so the app keeps the
    hour. When Discord cannot be reached it is 503, and the app tries again on a tap.
 5. **Reading and shrinking never meet**: see `event-log.md`, "Pictures".
 
+## An answer on the screen: rules that must hold
+
+What a session writes is a stranger's text. The app reads it into its own parts
+(`app/src/lib/remark.ts`, `app/src/components/markdown.tsx`) and never makes HTML from it.
+
+1. **A marked block is looks and nothing else.** `[!IMPORTANT]` is a decision and the only amber
+   one, `[!WARNING]` and `[!CAUTION]` a warning, `[!NOTE]` and `[!TIP]` a result. No list, state,
+   Inbox row or ping is read from one: what waits on the owner is said by the bot (`needs-you.md`).
+2. **An answer folds from 1,500 characters with two headings or more.** A line that is only bold counts
+   as a heading, because most answers so far use those. What stands above the first one is always
+   open, and so is a part with a decision or a warning in it. An answer that begins with a heading
+   keeps its first part open, or there would be nothing to read.
+3. **What is open is kept on the device**, by the id of the event, for the last 100 answers.
+4. **Copy gives the source of the whole answer**, also what is folded.
+5. **Only the server says that a number is a session.** `linked` on a page of a thread holds the
+   ids its texts mention that the app can open, with their names. Nothing else becomes a link.
+6. **Code gets colours from a package that gives parts, not HTML**, loaded when the first block
+   comes along. Over 20,000 characters or in a language it does not know, code stays plain.
+
 ## Files in a conversation: rules that must hold
 
 `GET /api/v1/threads/{id}/events/{event}/files/{at}`, for what the bot sent that is not a
@@ -1014,6 +1033,8 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   shows the message, on home and on the project, and at once when it is opened again or an
   answer to it was refused. It then says "not sent" with the reason and keeps the words,
   the clips and Try again. While no such page is open, nothing tells the owner.
+- A session named in a message from before the event log stays a number, because those
+  messages are not looked through for ids. The same goes for one named only in a card's title.
 - A file the owner sent along cannot be opened from the conversation, only its name is there.
 - The installed apps cannot save a file. Reading and copying a text work there.
 - A PDF, a Word file or a zip a session sends is not looked into, so a key in it is not hidden
