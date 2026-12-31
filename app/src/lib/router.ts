@@ -50,6 +50,8 @@ export type Route =
   | { page: "schedule" }
   /** Makes a project of a folder, or a new one. */
   | { page: "add" }
+  /** Finds what was said. What somebody looks for is never in the address. */
+  | { page: "search"; project: string | null }
   /** What another app shared with this one. `again`: it came before the app could take it. */
   | { page: "share"; again: boolean }
   /** Connects this device. Its code is not in here, see `takeAddress`. */
@@ -115,6 +117,7 @@ export function parseRoute(hash: string): Route {
   if (page === "settings" && arg === undefined) return { page: "settings" };
   if (page === "settings" && arg === "schedule" && rest.length === 0) return { page: "schedule" };
   if (page === "add" && arg === undefined) return { page: "add" };
+  if (page === "search" && arg === undefined) return { page: "search", project: params.get("project") || null };
   if (page === "share" && rest.length === 0 && (arg === undefined || arg === "again")) return { page: "share", again: arg === "again" };
   if (arg !== undefined && rest.length === 0 && page === "thread" && /^\d+$/.test(arg)) {
     return { page: "thread", id: arg, at: placeIn(params), family: params.has("family"), picture: pictureIn(params) };
@@ -152,6 +155,8 @@ export const accountsHref = (): string => "#/accounts";
 export const settingsHref = (): string => "#/settings";
 export const newScheduleHref = (): string => "#/settings/schedule";
 export const addHref = (): string => "#/add";
+export const searchHref = (project: string | null = null): string =>
+  project === null ? "#/search" : `#/search?project=${encodeURIComponent(project)}`;
 export const shareHref = (again = false): string => (again ? "#/share/again" : "#/share");
 export const pairHref = (): string => "#/pair";
 
@@ -181,6 +186,9 @@ export function pageAddress(route: Route): string | null {
       return newScheduleHref();
     case "add":
       return addHref();
+    // With and without a project: it is the same search, in more or in less.
+    case "search":
+      return searchHref();
     case "share":
       return shareHref(route.again);
     case "pair":

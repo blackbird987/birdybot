@@ -101,3 +101,29 @@ joined first, so a sentence across a cut is found.
    conversations are in it, whether the log can be read, and whether something is wrong.
 
 A cursor is the time of the row to go on below, and the sessions that are left out (100 at most).
+
+## The page: rules that must hold
+
+`app/src/lib/search.ts` asks and keeps, `app/src/screens/search.tsx` draws. `app/src/search.test.tsx`.
+
+1. **The words live in the memory of the page and nowhere else.** The address has at most the
+   project, and the address of a find has only its place. The words for the marks go along in
+   memory, so after a reload the message is marked as a whole.
+2. **It asks 0.2 s after the last letter**, at once with Enter, and not again what is on the
+   screen already. An answer to anything but the last question is thrown away.
+3. **A new way in is an empty page, and Back is the same one**: words, choice, everything that
+   was loaded and the place in it, without a question.
+4. **Pages are put together by session**, each find once, and a session stays where it is.
+   Nothing glides in the list, because every letter gives another one.
+5. **What is shown belongs to the words above it.** When a question fails the old list goes.
+   When only "Show more" fails the list stays, and the reason stands at the button.
+6. **It says what is not in it**: still reading (with a percentage, asked again every 3 s while
+   the page is on the screen), no copy or half a copy of the old conversations, a log that can't
+   be read, only names, stopped on time. Nothing gives a total.
+7. **409 `stale`** means that another tab of this device asked something newer. It asks again
+   half a second later, four times at most. A 404 or 405 can only be a bot from before this.
+8. **The keyboard of a phone comes up with the tap**, because the link gives it to a field nobody
+   sees and the page takes it over with what was typed until then. `/` and Ctrl K do the same
+   next to the list on a computer, not while something is typed or a dialog is open.
+9. **A mark has a line under it as well**, and a screen reader hears once per answer how many
+   sessions there are.

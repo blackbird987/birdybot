@@ -12,6 +12,7 @@ import { livePage, livePageCount, liveRow } from "./live";
 import { older, olderPicture } from "./older";
 import { sketch } from "./pictures";
 import { projectFolders } from "./projects";
+import { searchIn } from "./search";
 import { settings } from "./settings";
 
 /** The one button that goes on with what waits. */
@@ -131,6 +132,7 @@ export const fixtureData: AppData = {
   settings: async () => botSettings,
   folders: async () => projectFolders,
   older: async (id, request) => older(id, request),
+  search: async (request) => searchIn(threads, request),
   async picture(threadId, { event, at }) {
     if (typeof event === "string") return sketch(olderPicture(threadId, event, at));
     const events = threads.find((t) => t.thread.id === threadId)?.events ?? [];

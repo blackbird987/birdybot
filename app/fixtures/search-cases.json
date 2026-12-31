@@ -194,6 +194,46 @@
    "marked": []
   }
  ],
+ "questions": [
+  [
+   "  \"één\", (Twee) *drie* <vier> [] - , een ",
+   [
+    "een",
+    "twee",
+    "drie",
+    "vier"
+   ]
+  ],
+  [
+   "don't AND c# a*b near(x) \"",
+   [
+    "don't",
+    "and",
+    "c#",
+    "a*b",
+    "near(x"
+   ]
+  ],
+  [
+   "🌊** • ... 7",
+   [
+    "🌊",
+    "•",
+    "7"
+   ]
+  ],
+  [
+   "مرحبا ‏x\u0000y",
+   [
+    "مرحبا",
+    "xy"
+   ]
+  ],
+  [
+   "   ",
+   []
+  ]
+ ],
  "threads": [
   {
    "name": "the last words of an answer count",

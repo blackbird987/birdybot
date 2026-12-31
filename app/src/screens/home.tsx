@@ -8,6 +8,7 @@ import { useOnItsWay, useStuck } from "../components/not-sent";
 import { Content, useScroll, useTitle } from "../components/page";
 import { Empty, Panel, Section } from "../components/panel";
 import { Projects, useNewOrder } from "../components/projects";
+import { SearchLink } from "../components/search-link";
 import { TabLink, Tabs } from "../components/tabs";
 import { fullestWeek, UsageAccount } from "../components/usage";
 import { useData, useHome } from "../lib/data";
@@ -134,7 +135,10 @@ export function HomeScreen({ sample, view }: { sample: Sample; view: HomeView })
             </a>
           )}
         </div>
-        {home && <NewSession repos={home.repos} />}
+        <div className="flex shrink-0 items-center gap-1">
+          {!sidebar && <SearchLink project={null} />}
+          {home && <NewSession repos={home.repos} />}
+        </div>
       </header>
       {!sidebar && <NewVersion />}
       {!sidebar && <Views home={home} sample={sample} view={view} />}

@@ -3,8 +3,8 @@
 ## [Unreleased]
 
 ### Added
-- **The bot can find back what was said**, in every session and also from before the event log: half a word, without accents, in any order. It keeps an index of its own (`data/search.db`) that it makes itself when the app is on. The app gets a screen for it.
-
+- **The bot can find back what was said**, in every session and also from before the event log: half a word, without accents, in any order. It keeps an index of its own (`data/search.db`) that it makes itself when the app is on.
+- **Search in the app**: the magnifier on Home, above the list on a computer (`/` or Ctrl K) and on the page of a project. In everything, only your own words, or one project. It shows sessions by name and then the lines themselves, and a tap opens the session right there. Back gives the same list again.
 - **A session can open at something that was said**, also far back in it. It says that you are reading older messages, with "To the newest" to go back. Scroll down and it goes on until it is the ordinary conversation again.
 
 ### Changed

@@ -60,6 +60,16 @@ export function folded(text: string): { text: string; from: number[]; to: number
   return { text: kept.map((i) => whole[i]).join(""), from: kept.map((i) => from[i]!), to: kept.map((i) => to[i]!) };
 }
 
+/** What the bot looks for, folded. Its `words` does the same: nothing somebody types is an operator. */
+export function wordsIn(question: string): string[] {
+  const found = new Set<string>();
+  for (const part of folded(question).text.split(" ")) {
+    const word = part.replace(/^["'()[\]{}<>,*]+|["'()[\]{}<>,*]+$/g, "");
+    if (/[\p{L}\p{N}]|[^\0-\u2000]/u.test(word)) found.add(word);
+  }
+  return [...found];
+}
+
 /** From and to of every place that has one of the words, in order and none over another. */
 export function placesOf(text: string, words: readonly string[]): [from: number, to: number][] {
   const found = folded(text);

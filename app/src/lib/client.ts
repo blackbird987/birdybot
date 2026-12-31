@@ -2,7 +2,7 @@ import type {
   AccountActionRequest, AccountsResponse, ActionRequest, AddProjectRequest, AddProjectResponse, ArchivePage, BotSettings, BrakeRequest, ChangeRequest, CloseRequest, CloseResponse, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
   HoldAnswerRequest, HoldChoice, HomeResponse, ItemActionRequest, LatestResponse, LivePageResponse, LiveRowResponse, OlderResponse, Opening,
   NameRequest, NewScheduleRequest, PairRequest, PairResponse, PickRequest, PinRequest, ProjectFolders, ProjectRequest, ProjectResponse, PushKeyResponse, PushRequest, PushTestRequest, PushTestResponse, PutOffRequest, PutOffResponse, QuietRequest,
-  RepoResponse, RestartRequest, SayRequest, ScheduleRequest, SentResponse, SettingsRequest, SignInCodeRequest, StartRequest, StartResponse, ThreadResponse,
+  RepoResponse, RestartRequest, SayRequest, ScheduleRequest, SearchResponse, SentResponse, SettingsRequest, SignInCodeRequest, StartRequest, StartResponse, ThreadResponse,
   UndoCloseRequest, UndoCloseResponse,
 } from "../../contract";
 import type { AppData } from "./data";
@@ -249,6 +249,11 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         thread.waiting ??= [];
         thread.interrupt ??= null;
         return thread;
+      },
+      async search(request) {
+        const response = await post("search", request, askAsDevice);
+        if (!response.ok) throw await refusal(response);
+        return (await response.json()) as SearchResponse;
       },
       older: (id, request) => get<OlderResponse>(`threads/${id}/older${query({ ...request })}`, false, false, OLDER_TIMEOUT),
       async picture(threadId, { event, at }) {

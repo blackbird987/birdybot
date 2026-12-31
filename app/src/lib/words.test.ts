@@ -3,7 +3,7 @@ import type { OlderMessage, ThreadEvent } from "../../contract";
 import cases from "../../fixtures/search-cases.json";
 import { foldThread, PURGED_TEXT, type ViewItem } from "./fold";
 import { olderItems } from "./older";
-import { folded, placesOf } from "./words";
+import { folded, placesOf, wordsIn } from "./words";
 
 // The same cases as scripts/test_search.py: what the bot finds has to be what is on the screen.
 
@@ -14,6 +14,7 @@ describe("folding", () => {
   it.each(cases.finds)("$words in $text", ({ text, words, marked }) => {
     expect(cut(text, placesOf(text, words))).toEqual(marked);
   });
+  it.each(cases.questions)("asked with %j", (question, expected) => expect(wordsIn(question as string)).toEqual(expected));
   it("keeps every place inside the text", () => {
     const text = "Één 🌊 **ĳs** o\u0308 \u0000 x";
     const { from, to } = folded(text);

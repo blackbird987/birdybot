@@ -10,7 +10,7 @@ import { foldThread } from "./fold";
 import { ago, bytes, duration, headline, minutes, shortAgo } from "./format";
 import { safeUrl } from "./links";
 import { PROJECT_COLORS, projectColor } from "./project";
-import { askHref, familyHref, homeHref, liveHref, newHref, pageAddress, parseRoute, pictureHref, projectsHref, repoHref, rowHref, threadHref } from "./router";
+import { askHref, familyHref, homeHref, liveHref, newHref, pageAddress, parseRoute, pictureHref, projectsHref, repoHref, rowHref, searchHref, threadHref } from "./router";
 import { asksOwner } from "./turns";
 import { noticeText, sortWaiting, WAITING_KINDS, waitingLabel, waitingText } from "./waiting";
 
@@ -70,6 +70,9 @@ describe("addresses", () => {
     expect(parseRoute(homeHref("empty"))).toEqual({ page: "home", sample: "empty", view: "inbox" });
     expect(parseRoute(projectsHref())).toEqual({ page: "home", sample: "busy", view: "projects" });
     expect(parseRoute(projectsHref("empty"))).toEqual({ page: "home", sample: "empty", view: "projects" });
+    expect(parseRoute(searchHref())).toEqual({ page: "search", project: null });
+    expect(parseRoute(searchHref("a b&c"))).toEqual({ page: "search", project: "a b&c" });
+    expect(pageAddress(parseRoute(searchHref("one")))).toBe(searchHref());
     expect(parseRoute(threadHref("12"))).toEqual({ page: "thread", id: "12", at: null, family: false, picture: null });
     expect(parseRoute(familyHref("12"))).toEqual({ page: "thread", id: "12", at: null, family: true, picture: null });
   });
@@ -86,7 +89,7 @@ describe("addresses", () => {
     }
     expect(pageAddress(parseRoute(threadHref("12")))).toBe(threadHref("12"));
     expect(threadHref("12", 46_012)).not.toBe(threadHref("12"));
-    for (const at of ["", "0", "-4", "1.5", "old-", "old-x", "4e3", "new", "99999999999999999999"]) {
+    for (const at of ["", "0", "-4", "1.5", "old-", "old-x", "4e3", "new", "9".repeat(20)]) {
       expect(parseRoute(`#/thread/12?at=${at}`), at).toMatchObject({ page: "thread", id: "12", at: null });
     }
   });

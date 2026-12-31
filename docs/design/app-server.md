@@ -433,6 +433,9 @@ whether the lock screen shows those is a setting of the phone. **The answer is t
 Discord** (`/app forget`): it is out with the next request, also on a page that is open.
 Each new button is a decision about this paragraph, so it changes with it:
 
+- **Search** (2026-12-31): the same reading, only faster. They could already open every
+  session, and now they find a word in all of them at once. A stored key is not found, also
+  not when it is what they search for.
 - **Deploy or restart whenever** (2026-12-31): they could run a project's command at any moment
   and as often as they like, not only when merged work waits. They cannot change the command
   there. But a session they start can change a script it calls, and that was so before.
@@ -1331,7 +1334,7 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   Discord. Tapping them there only says that it is merged already.
 - A chain that is paused keeps its branch out of the app, because merging past it skips
   what it was still going to check. The app offers to continue the chain or to close.
-- Not in the app: slash commands and search. What else is only in Discord, and which build
+- Not in the app: slash commands. What else is only in Discord, and which build
   takes it, is the list in `scripts/test_app_parity.py`.
 - Only in Discord: fetching a login from the other machine (`multi-account.md` says why), and forgetting
   the last device.

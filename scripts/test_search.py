@@ -142,6 +142,8 @@ def test_fold() -> None:
     wrong = [case["text"] for case in CASES["finds"]
              if [case["text"][a:b] for a, b in places(case["text"], case["words"])] != case["marked"]]
     check(not wrong, "and marked the same", wrong)
+    wrong = [question for question, expected in CASES["questions"] if words(question) != expected]
+    check(not wrong, "and a question is taken apart the same", wrong)
 
     accented = [chr(c) for c in range(0xC0, 0x3000) if unicodedata.category(chr(c))[0] == "L"
                 and len(unicodedata.normalize("NFD", chr(c))) > 1

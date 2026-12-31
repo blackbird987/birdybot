@@ -15,6 +15,7 @@ import { Empty, Panel } from "../components/panel";
 import { ProjectDrawer } from "../components/project-about";
 import { ProjectMark } from "../components/project";
 import { Row, RowTitle, startedElsewhere } from "../components/row";
+import { SearchLink } from "../components/search-link";
 import { statusOf } from "../components/status";
 import { TabLink, Tabs } from "../components/tabs";
 import { type Loaded, useData, usePaged, useRepo } from "../lib/data";
@@ -213,6 +214,7 @@ export function RepoScreen({ name, tab }: { name: string; tab: Tab }) {
           <h1 className="min-w-0 flex-1 text-[1.5625rem] leading-[1.1] font-bold tracking-[-0.035em]">
             <span className="line-clamp-3 wrap-anywhere">{name}</span>
           </h1>
+          <SearchLink project={name} />
           {page?.settings && <NewSessionIn name={name} />}
         </div>
         {repo && (repo.description || repo.hidden) && (

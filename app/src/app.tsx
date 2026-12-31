@@ -4,6 +4,7 @@ import { NoteScope } from "./components/note";
 import { useGoOn } from "./components/not-sent";
 import { UnknownRoute } from "./components/page";
 import { PickBar, PickScope } from "./components/picking";
+import { useSearchKeys } from "./components/search-link";
 import { Sidebar } from "./components/sidebar";
 import { buttonVariants } from "./components/ui/button";
 import { HomeContext, useAskHome } from "./lib/data";
@@ -23,6 +24,7 @@ import { RowScreen } from "./screens/live";
 import { NewScheduleScreen } from "./screens/new-schedule";
 import { PairScreen } from "./screens/pair";
 import { RepoScreen } from "./screens/repo";
+import { SearchScreen } from "./screens/search";
 import { ShareScreen } from "./screens/share";
 import { ThreadScreen } from "./screens/thread";
 
@@ -50,6 +52,8 @@ function screenOf(route: Route): ReactNode {
       return <NewScheduleScreen />;
     case "add":
       return <AddScreen />;
+    case "search":
+      return <SearchScreen project={route.project} />;
     case "share":
       return <ShareScreen again={route.again} />;
     // With sample data there is nothing to connect to.
@@ -110,10 +114,11 @@ function useToPage(address: string) {
 function Frame({ route, children }: { route: Route; children: ReactNode }) {
   const sidebar = useSidebar();
   const address = pageAddress(route) ?? "unknown";
-  const asks = sidebar || route.page === "home" || route.page === "schedule";
+  const asks = sidebar || route.page === "home" || route.page === "schedule" || route.page === "search";
   const home = useAskHome(route.page === "home" ? route.sample : "busy", asks);
   useDealtWith(home, sidebar || (route.page === "home" && route.view === "inbox"));
   const { column, toPage } = useToPage(address);
+  useSearchKeys(sidebar);
   const list = sidebar && (
     <>
       <a

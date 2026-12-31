@@ -69,5 +69,7 @@ export function older(thread: string, request: OlderRequest = {}): OlderResponse
   return { ...page, ...(around !== undefined && { around }), after: at > 0 ? (messages.at(-1)?.id ?? null) : null };
 }
 
+export const allOlder = (thread: string): OlderMessage[] => (PAGES[thread] ?? []).toReversed().flat();
+
 export const olderPicture = (thread: string, id: string, at: number) =>
   PAGES[thread]?.flat().find((m) => m.id === id)?.pictures.find((p) => p.at === at);
