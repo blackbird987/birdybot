@@ -426,6 +426,14 @@ class AppInbox(AppProjects):
         return older.read(messages, me=me, is_owner=self._bot._is_owner, go_on=go_on, as_kept=as_kept,
                           from_app={**sent, **{str(m.id): m.sent for m in messages if m.sent}})
 
+    def old_whole(self, kept: older_store.Along, first: int, last: int,
+                  sent: Mapping[str, str]) -> Sequence[older_store.Stored] | None:
+        """See ``Inbox``. Nothing in here waits for the loop either."""
+        messages = [older_form.message(m) for m in kept.messages]
+        part = older.whole(messages, first, last, above=kept.above, below=kept.below, me=kept.me,
+                           from_app={**sent, **{str(m.id): m.sent for m in messages if m.sent}})
+        return None if part is None else kept.messages[part]
+
     async def _from_copy(self, thread_id: str, before: int, limit: int | None = None,
                          since: float | None = None, *, whatever: bool = False) -> OldPage | None:
         sent = mirror.sent_from_app(self._bot._store, thread_id)

@@ -39,6 +39,9 @@ PROJECTS = 5
 # How long a question waits for what was said just now, and how long it looks.
 WAIT_SECS = 0.15
 LOOK_SECS = 1.0
+# How many messages on each side of an old one are read along to know what it is. Only
+# a very long answer takes more than the first, and the last has to do.
+ALONG = (3, 12, 100)
 # The conversations it keeps worked out, in characters. One question goes through most
 # of them, and working one out takes milliseconds.
 ROOM_CHARS = 10_000_000
@@ -289,16 +292,23 @@ class _Reader:
         return item.ts, item.who, text_of(item)
 
     def _said_before(self, row: search_store.Found, wanted: list[str]) -> tuple[float, str, str] | None:
-        kept = older_store.some(row.thread, row.ids)
-        if kept is None:
-            return None
-        for as_kept in (True, False):       # as in ``_said``
-            whole = join_pieces(self._inbox.old_said(
-                kept.messages, kept.me, self._sent.get(row.thread, {}), self._turn.go_on, as_kept=as_kept))
-            # Something of it is gone or shows as something else now: the index is behind.
-            if len(whole) != 1 or whole[0].ids != row.ids:
+        sent = self._sent.get(row.thread, {})
+        part = None
+        for side in ALONG:
+            kept = older_store.along(row.thread, row.ids, side)
+            if kept is None:
                 return None
-            text = visible(whole[0].text)
+            self._turn.go_on()
+            part = self._inbox.old_whole(kept, row.ids[0], row.ids[-1], sent)
+            if part is not None:
+                break
+        for as_kept in (True, False):       # as in ``_said``
+            said = self._inbox.old_said(kept.messages if part is None else part, kept.me, sent, self._turn.go_on, as_kept=as_kept)
+            whole = next((text for text in join_pieces(said) if text.ids == row.ids), None)
+            # Something of it is gone or shows as something else now: the index is behind.
+            if whole is None:
+                return None
+            text = visible(whole.text)
             if as_kept and not holds(fold(text), wanted):
                 return None
         # As ``Older.page``: from where the log begins it is the log that counts.
@@ -308,7 +318,7 @@ class _Reader:
         limit = log_begins(begin)
         if any(id_ >= limit or str(id_) in begin.message_ids for id_ in row.ids):
             return None
-        return whole[0].at, whole[0].who, text
+        return whole.at, whole.who, text
 
 
 def _cursor(before: int, full: Iterable[int]) -> str:

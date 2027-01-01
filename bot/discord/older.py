@@ -208,6 +208,23 @@ def read(messages: Sequence[Any], *, me: int, is_owner: Callable[[int], bool],
     return found
 
 
+def _cuts(messages: Sequence[Any], mine: Callable[[Any], bool], *, above: bool, below: bool) -> list[int]:
+    """The places where nothing is cut through. An end counts when there is nothing
+    on that side that was not read (``above``, ``below``)."""
+    clean = [i for i in range(1, len(messages)) if not _together(messages[i - 1], messages[i], mine)]
+    return [*([] if above else [0]), *clean, *([] if below else [len(messages)])]
+
+
+def whole(messages: Sequence[Any], first: int, last: int, *, above: bool, below: bool, me: int,
+          from_app: Mapping[str, str]) -> slice | None:
+    """The smallest part that says what the messages from ``first`` to ``last`` are,
+    or None when that takes more of them than were read."""
+    cuts = _cuts(messages, _mine(me, from_app), above=above, below=below)
+    low = max((i for i in cuts if i < len(messages) and messages[i].id <= first), default=None)
+    high = min((i for i in cuts if i and messages[i - 1].id >= last), default=None)
+    return None if low is None or high is None else slice(low, high)
+
+
 def page(messages: Sequence[Any], *, more: bool, me: int, is_owner: Callable[[int], bool],
          from_app: Mapping[str, str], purged: Collection[int] = ()) -> OldPage:
     """The end of what was read (oldest first), cut where nothing is cut through.
@@ -224,9 +241,7 @@ def page(messages: Sequence[Any], *, more: bool, me: int, is_owner: Callable[[in
         return OldPage((), messages[0].id if more else None)
     mine = _mine(me, from_app)
     shown = read(left, me=me, is_owner=is_owner, from_app=from_app)
-    clean = [i for i in range(1, len(left)) if not _together(left[i - 1], left[i], mine)]
-    if not more:
-        clean.insert(0, 0)
+    clean = _cuts(left, mine, above=more, below=True)
     ids = [int(m.id) for m in shown]    # in the order they came in, so they only go up
 
     def count(at: int) -> int:
@@ -254,8 +269,7 @@ def piece(messages: Sequence[Any], *, at: int | None, above: bool, below: bool, 
     shown = read(left, me=me, is_owner=is_owner, from_app=from_app)
     ids = [int(m.id) for m in shown]
     asked = {int(m.id) for m in shown if m.who in ("owner", "guest")}
-    clean = [i for i in range(1, len(left)) if not _together(left[i - 1], left[i], mine)]
-    clean = [*([] if above else [0]), *clean, *([] if below else [len(left)])]
+    clean = _cuts(left, mine, above=above, below=below)
 
     def count(low: int, high: int) -> int:
         end = len(ids) if high == len(left) else bisect_left(ids, left[high].id)

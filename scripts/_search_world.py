@@ -15,6 +15,7 @@ import _older_world as world
 from bot.app_server.events import EventReader
 from bot.app_server.search_index import Index
 from bot.discord import older, older_form
+from bot.discord.app_inbox import AppInbox
 from bot.store import event_log, older_store
 
 DISCORD_EPOCH_MS = 1_420_070_400_000
@@ -41,6 +42,8 @@ class Inbox:
         messages = [older_form.message(m) for m in kept if not m.purged]
         return older.read(messages, me=me, is_owner=lambda id_: id_ == world.OWNER, go_on=go_on, as_kept=as_kept,
                           from_app={**sent, **{str(m.id): m.sent for m in messages if m.sent}})
+
+    old_whole = AppInbox.old_whole
 
 
 class Data:

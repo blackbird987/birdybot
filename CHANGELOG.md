@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **Search finds long answers from before the event log again.** About a third of the old answers that Discord holds in pieces never came up, and many short ones came up under the bot's name instead of the session's. The index did not have to be made again for it.
+
 ## v0.102.81, Search everything that was said (2026-12-31)
 
 ### Added

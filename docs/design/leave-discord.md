@@ -475,8 +475,10 @@ Done when: that count is reported and the comparison has no differences that are
 
 ## Build 9. Search
 
-Status: built 2026-12-31. The first build of the index on the real data, and `scripts/search_check.py` next to the running
-bot, come after the merge.
+Status: built and live since 1 January 2027 at 00:53. The first index took about 95 s and is 87 MB, with 89,464 texts of
+4,122 sessions. Of 440 random sentences, 436 were found on the real data. The other four were one fault, repaired with
+build 10: an old answer was read again without the messages around it, which say that it is one. Over the whole copy that
+hid 1,302 of the 3,726 texts that are in more than one message, and 10,163 more were found under the bot's name.
 
 1. One search over everything: names of sessions, messages from both stores, all projects or one. SQLite's own full-text
    search, in its own file that can be thrown away and rebuilt; a purge rebuilds it.

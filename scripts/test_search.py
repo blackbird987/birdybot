@@ -722,6 +722,63 @@ def test_as_it_is_now() -> None:
                 check(got["found"] == [] and got["state"]["log"] is False and now("harbour")["sessions"], "with no log to read, only names", got["state"])
 
 
+def answers(thread: int, *talk: str | tuple[int, str], ago: float = 5_000_000.0) -> list[dict]:
+    """An old conversation, a message a second. ``run`` is the card of a run at work,
+    and a text without a person is the bot's, as Discord has them both."""
+    return [raw(id_at(NOW - ago + n, n), ME, embeds=[world.status()]) if what == "run"
+            else raw(id_at(NOW - ago + n, n), *((ME, what) if isinstance(what, str) else what))
+            for n, what in enumerate(talk)]
+
+
+def test_answers_in_pieces() -> None:
+    print("\nAn old answer that only its place tells")
+    long = "tide " * 390
+    asked = (OWNER, "And the next one?")
+
+    def hit(ask: Any, question: str) -> tuple | None:
+        found_ = ask(question)["found"]
+        return (found_[0]["hits"][0]["from"], found_[0]["hits"][0]["place"]) if found_ else None
+
+    def place(messages: list[dict], n: int) -> str:
+        return f"old-{messages[n]['id']}"
+
+    talks = {
+        "right after the card of its run": (["run", f"Amber opens {long}", f"{long} then bronze", asked], 1, ("amber", "bronze")),
+        "with something between the pieces": (["run", f"Amber opens {long}", "run", f"{long} then bronze", asked], 1, ("amber", "bronze")),
+        "at the top of a conversation, without a card": ([f"Amber opens {long}", f"{long} then bronze", asked], 0, ("amber", "bronze")),
+        "at the end of a conversation": ([asked, "run", f"Amber opens {long}", f"{long} then bronze"], 2, ("amber", "bronze")),
+        "in one piece": ([asked, "run", "Amber opens at twelve", asked], 2, ("amber", "twelve")),
+        "in twenty pieces": (["run", f"Amber opens {long}", *[long] * 18, f"{long} then bronze", asked], 1, ("amber", "bronze")),
+        "right after another one": (["run", "The quay is dry", asked, "run", f"Amber opens {long}", f"{long} then bronze", "run", "The quay is wet"],
+                                    4, ("amber", "bronze")),
+    }
+    for name, (talk, first, words_) in talks.items():
+        with data() as d:
+            some_talk(d)
+            d.old(C, messages := answers(C, *talk))
+            with searching(d) as ask:
+                got = [hit(ask, word) for word in words_]
+                who = "bot" if "without a card" in name else "session"
+                check(got == [(who, place(messages, first))] * 2, name, got)
+
+    # A page reads on from the card, so the answer has to be the session's there as well.
+    with data() as d:
+        some_talk(d)
+        d.old(C, messages := answers(C, "run", "A word nobody wants", "run", f"Amber opens {long}", f"{long} then bronze", asked))
+        with searching(d) as ask:
+            def purge(n: int) -> None:
+                with contextlib.closing(sqlite3.connect(d.old_file, isolation_level=None)) as conn:
+                    conn.execute("UPDATE messages SET purged = 1, body = '{}' WHERE id = ?", (int(messages[n]["id"]),))
+                search_store.remove(d.file)     # as the purge does
+
+            purge(1)
+            check(hit(ask, "amber") == hit(ask, "bronze") == ("session", place(messages, 3)) and not hit(ask, "nobody"), "next to a purged message")
+            settle(ask.search._index, d.inbox.sent)
+            with patched(ask.search._index, wake=lambda sent: 0), contextlib.closing(sqlite3.connect(d.old_file, isolation_level=None)) as conn:
+                conn.execute("UPDATE messages SET purged = 1, body = '{}' WHERE id = ?", (int(messages[4]["id"]),))
+                check(ask("amber", settled=False)["found"] == [], "and one with a piece that was purged is no find, before the index knows")
+
+
 def test_pages() -> None:
     print("\nMore of it")
     with data() as d:
@@ -869,7 +926,7 @@ def main() -> int:
         return 0
     try:
         for test in (test_fold, test_line, test_cases, test_store, test_folds, test_index, test_old, test_trouble, test_private,
-                     test_question, test_as_it_is_now, test_pages, test_purge, test_check, test_question_trouble, test_stops):
+                     test_question, test_as_it_is_now, test_answers_in_pieces, test_pages, test_purge, test_check, test_question_trouble, test_stops):
             try:
                 test()
             except Exception:

@@ -648,6 +648,8 @@ class Postbox:
         return discord_older.read(messages, me=me, is_owner=lambda id_: id_ == older_world.OWNER, go_on=go_on, from_app=sent,
                                   as_kept=as_kept)
 
+    old_whole = AppInbox.old_whole
+
     async def older_picture(self, tid: str, message_id: str, at: int) -> bytes | None:
         self.asked.append((tid, message_id))
         await asyncio.sleep(0)
