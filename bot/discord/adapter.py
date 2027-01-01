@@ -13,6 +13,7 @@ import discord
 from bot.discord import formatter as discord_fmt
 from bot.discord import mirror
 from bot.discord.formatter import apply_discord_safety
+from bot.discord.reach import DiscordAway
 from bot.platform.base import ButtonSpec, CardSpec, MessageHandle, PageSpec
 from bot.platform.formatting import FinalizeInfo
 from bot.platform.outgoing import text_to_send
@@ -223,6 +224,13 @@ class DiscordMessenger:
             log.warning("No access to channel %s", channel_id)
             return None
 
+    async def _for_edit(self, channel_id: str) -> discord.abc.Messageable | None:
+        """The same for what may be left out: an edit that can't be made is no fault."""
+        try:
+            return await self._resolve_channel(channel_id)
+        except DiscordAway:
+            return None
+
     async def send_thinking(
         self, channel_id: str, text: str,
         buttons: list[list[ButtonSpec]] | None = None,
@@ -268,7 +276,7 @@ class DiscordMessenger:
         if not channel_id or not message_id:
             return False
 
-        channel = await self._resolve_channel(channel_id)
+        channel = await self._for_edit(channel_id)
         if not channel:
             return False
 
@@ -416,8 +424,9 @@ class DiscordMessenger:
             kwargs["file"] = file
         try:
             msg = await channel.send(**kwargs)
-        except discord.HTTPException:
-            if file is None:
+        except discord.HTTPException as exc:
+            # Only when Discord refused it. After a fault of its own it may be there.
+            if file is None or exc.status >= 500:
                 raise
             log.warning("End card picture refused, sending the card without it",
                         exc_info=True)
@@ -507,7 +516,7 @@ class DiscordMessenger:
         """Edit a message."""
         if not msg_id:
             return False
-        channel = await self._resolve_channel(channel_id)
+        channel = await self._for_edit(channel_id)
         if not channel:
             return False
 
@@ -543,7 +552,7 @@ class DiscordMessenger:
         Rebuilt from the message itself, never from specs, so a workflow row a
         later step already removed does not come back.
         """
-        channel = await self._resolve_channel(channel_id)
+        channel = await self._for_edit(channel_id)
         if not channel:
             return False
         try:
@@ -558,7 +567,7 @@ class DiscordMessenger:
             return False
 
     async def delete_message(self, channel_id: str, msg_id: str) -> bool:
-        channel = await self._resolve_channel(channel_id)
+        channel = await self._for_edit(channel_id)
         if not channel:
             return False
         try:
@@ -611,7 +620,9 @@ class DiscordMessenger:
             try:
                 file = await asyncio.to_thread(_upload, page.picture_path, Path(page.picture_path).name)
                 return str((await channel.send(**said, file=file)).id)
-            except (OSError, discord.HTTPException):
+            except (OSError, discord.HTTPException) as exc:
+                if isinstance(exc, discord.HTTPException) and exc.status >= 500:
+                    raise   # it may be there
                 log.warning("A page goes out without its picture", exc_info=True)
         return str((await channel.send(**said)).id)
 
@@ -739,7 +750,7 @@ class DiscordMessenger:
         archive already.
         Does not lock — users can reopen by posting (Discord auto-unarchives).
         """
-        ch = await self._resolve_channel(channel_id)
+        ch = await self._for_edit(channel_id)
         if not ch or not isinstance(ch, discord.Thread):
             return False
         if ch.archived:

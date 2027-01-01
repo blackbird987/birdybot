@@ -1286,7 +1286,7 @@ async def branch_resolved(ctx, *, keep_open: bool = False, at: float | None = No
 
 
 async def on_close_tap(ctx, instance_id: str, source_msg_id: str | None, *,
-                       at: float | None = None) -> None:
+                       at: float | None = None) -> bool:
     """Close: the owner says what is open can wait. Acts on the thread, not
     one card (the newest card owns the only Close, ``post``): clears the
     record's open items and hold, closes the Next offer, takes the Close row
@@ -1301,6 +1301,8 @@ async def on_close_tap(ctx, instance_id: str, source_msg_id: str | None, *,
     ``at`` is when they tapped, now unless the close was held for Undo. Only the
     owner's is kept as a mark (``owner_marks``), with or without an end card:
     what waited in the thread by then leaves their lists.
+
+    False when the thread did not get closed.
     """
     at = time.time() if at is None else at
     if ctx.is_owner and ctx.channel_id:
@@ -1324,9 +1326,10 @@ async def on_close_tap(ctx, instance_id: str, source_msg_id: str | None, *,
     await _strip(ctx, source_msg_id, f"{CLOSE_ACTION}:")
     _notify_waiting()
     try:
-        await ctx.messenger.close_conversation(ctx.channel_id, skip_mention=True)
+        return await ctx.messenger.close_conversation(ctx.channel_id, skip_mention=True) is not False
     except Exception:
         log.debug("Close of %s failed", ctx.channel_id, exc_info=True)
+        return False
 
 
 async def close_again(store, messenger, thread_id: str, *moments: float | None) -> bool:

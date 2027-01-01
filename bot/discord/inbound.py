@@ -328,8 +328,9 @@ class Pressed:
     at: float | None = None
 
 
-async def run_action(bot: ClaudeBot, pressed: Pressed) -> None:
-    """Do what a button says, and wait until it is done."""
+async def run_action(bot: ClaudeBot, pressed: Pressed) -> bool | None:
+    """Do what a button says, and wait until it is done. False only for a close
+    that did not get through."""
     channel_id, action = pressed.channel_id, pressed.action
     lookup = bot._forums.thread_to_project(channel_id)
     t_info = lookup[1] if lookup else None
@@ -341,7 +342,7 @@ async def run_action(bot: ClaudeBot, pressed: Pressed) -> None:
     if t_info:
         bot._forums.attach_session_callbacks(ctx, t_info, channel_id)
     try:
-        await commands.handle_callback(ctx, action, pressed.instance_id, pressed.source_msg_id)
+        return await commands.handle_callback(ctx, action, pressed.instance_id, pressed.source_msg_id)
     finally:
         bot._forums.persist_ctx_settings(ctx)
         if action.startswith("mode_"):

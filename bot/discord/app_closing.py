@@ -45,6 +45,8 @@ log = logging.getLogger(__name__)
 
 # How long the answer to a request is kept for a phone that lost it.
 _KEPT_SECS = 24 * 3600
+# A close that Discord did not take is pressed again at the next minutes, this often.
+_CLOSE_TRIES = 5
 _WAITING, _DOING, _DONE, _UNDONE = "waiting", "doing", "done", "undone"
 _BRANCH_OPEN = "Its branch is not merged yet"
 _TOO_LATE = "It is too late to undo that. Write to the session to open it again."
@@ -56,6 +58,7 @@ class AppClosing(AppMarks):
     def __init__(self, bot: ClaudeBot) -> None:
         super().__init__(bot)
         self._each_minute: dict[str, asyncio.Task] = {}
+        self._refused: dict[tuple[str, str], int] = {}
 
     async def act(self, thread_id: str, client_id: str, action: Action, target: str,
                   message_id: str | None = None) -> tuple[State, str]:
@@ -131,13 +134,17 @@ class AppClosing(AppMarks):
     def tick(self) -> None:
         """Once a minute, from the loop that saves. Never waited for, and never two
         at a time: Discord can take as long as it likes."""
-        if self._stopping or not self._bot._ready_event.is_set() or not self._bot.is_ready():
-            return   # before that every thread looks as if it were gone
-        for name, work in (
-            ("closing sessions", self._carry_out),
-            ("bringing one back", self._bring_back),
-            ("names in Discord", partial(thread_names.settle, self._bot)),
+        if self._stopping:
+            return
+        # Until the forums are looked through every thread looks as if it were gone.
+        there = self._bot._ready_event.is_set() and self._discord_there()
+        for name, work, allowed in (
+            ("closing sessions", self._carry_out, there),
+            ("bringing one back", self._bring_back, there or self._has_sessions()),
+            ("names in Discord", partial(thread_names.settle, self._bot), there),
         ):
+            if not allowed:
+                continue
             if name not in self._each_minute:
                 task = self._each_minute[name] = asyncio.create_task(work(), name=name)
                 task.add_done_callback(self._minute_over)
@@ -172,14 +179,26 @@ class AppClosing(AppMarks):
                         continue
                     if target:
                         card = (store.get_recap(tid) or {}).get("msg_id")
-                        await self._press(tid, "close", recap.CLOSE_ACTION, target, card, at=record["at"])
+                        done = await self._press(tid, "close", recap.CLOSE_ACTION, target, card, at=record["at"])
+                        if done is False and not self._enough((client_id, tid)):
+                            continue   # Discord did not take it, so the next tick presses it again
                 except Exception as exc:
                     log.warning("App: a close went wrong (%s)", type(exc).__name__)
+                    if not self._discord_there():
+                        continue
                 # Only now, so a restart in between closes it once more and not never.
                 record["left"] = [other for other in record["left"] if other != tid]
                 owner_marks.put_closing(store, client_id, dict(record))
             if not record["left"]:
                 owner_marks.put_closing(store, client_id, record | {"state": _DONE})
+
+    def _enough(self, close: tuple[str, str]) -> bool:
+        """A close that Discord refuses again and again is left at that, for instance of
+        a thread that was deleted there. An outage does not count."""
+        if not self._discord_there():
+            return False
+        self._refused[close] = tries = self._refused.get(close, 0) + 1
+        return tries >= _CLOSE_TRIES
 
     # --- the parts ---
 

@@ -18,6 +18,7 @@ import discord
 from bot import config as bot_config
 from bot.claude import sandbox
 from bot.claude.runner import missing_predecessor_release
+from bot.discord.reach import DiscordAway
 from bot.discord.taps import Tap
 from bot.engine import notices
 from bot.engine.deploy import LastRun, what_runs
@@ -80,10 +81,14 @@ class DeployStatus:
             content = lines
         try:
             await self._msg.edit(content=content)
+        except DiscordAway:
+            return  # the deploy itself goes on
         except (discord.NotFound, discord.HTTPException):
             try:
                 self._msg = await self._channel.fetch_message(self.id)
                 await self._msg.edit(content=content)
+            except DiscordAway:
+                return
             except (discord.NotFound, discord.HTTPException):
                 # Message gone — send new one as fallback
                 self._msg = await self._channel.send(content)

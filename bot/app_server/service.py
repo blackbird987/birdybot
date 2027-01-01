@@ -402,5 +402,5 @@ def for_bot(bot, store, runner, inbox: Inbox,  # noqa: ANN001
         push=push, whereabouts=whereabouts, door=folder_in(config.DATA_DIR), pings=Pings(
             access, source, push, config.APP_PINGS_FILE,
             # Before that every session looks as if it were gone, or at rest.
-            ready=lambda: bot._ready_event.is_set() and bot.is_ready() and resumed(),
+            ready=resumed,
             quiet=lambda: quiet.quiet_until(store) is not None, away=whereabouts.is_away))

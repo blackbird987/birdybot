@@ -99,6 +99,10 @@ _REMARKS = ("[From the bot: the user marked parts of an answer you gave in this 
             "about. The user's remark stands under each quote.]")
 
 
+_KEPT = "Your words are kept."
+_FAR_BACK = "Reading this far back"
+
+
 class _NoCopy(Exception):
     """The copy of the older conversations does not cover this one."""
 
@@ -206,6 +210,7 @@ class AppInbox(AppProjects):
         # No suspension when that is None, so nobody else can take the id.
         if (earlier := await self.earlier(thread_id, client_id)) is not None:
             return earlier
+        self._needs_discord("A message", _KEPT)
         quiet.note_owner_seen(self._bot._store)
         if suggested is not None:
             standing = suggest.current(self._bot._store, thread_id)
@@ -242,6 +247,7 @@ class AppInbox(AppProjects):
         """A new session, with ``find()`` as the owner's first message."""
         if (known := await self.started(repo, client_id)) is not None:
             return known
+        self._needs_discord("A new session", _KEPT)
         quiet.note_owner_seen(self._bot._store)
         send = self._open[client_id] = _Send("", repo)
         send.task = asyncio.create_task(self._begin(send, client_id, find))
@@ -398,6 +404,7 @@ class AppInbox(AppProjects):
 
     async def older(self, thread_id: str, before: int) -> OldPage:
         """See ``Inbox``. Reading wakes no archived thread."""
+        self._needs_discord(_FAR_BACK)
         channel: Any = self._bot.get_partial_messageable(int(thread_id))
         from_app = mirror.sent_from_app(self._bot._store, thread_id)
         purged = await asyncio.to_thread(older_store.purged, int(thread_id))
@@ -476,6 +483,7 @@ class AppInbox(AppProjects):
 
     async def older_at(self, thread_id: str, place: OldPlace, limit: int | None) -> OldPage:
         """See ``Inbox``. Reading wakes no archived thread."""
+        self._needs_discord(_FAR_BACK)
         channel: Any = self._bot.get_partial_messageable(int(thread_id))
         from_app = mirror.sent_from_app(self._bot._store, thread_id)
         purged = await asyncio.to_thread(older_store.purged, int(thread_id))
