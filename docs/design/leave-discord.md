@@ -508,7 +508,8 @@ Done when: 20 known sentences are found and open at the right place, and a purge
 
 ## Build 10. Pages a session makes
 
-Status: in the build of 1 January 2027. The page that tries to get out gets nowhere, in the four browsers of this machine.
+Status: done in the build of 1 January 2027. The page that tries to get out gets nowhere, in the four browsers of this
+machine. Not tried on a real phone.
 
 As built, where it differs:
 
@@ -519,6 +520,8 @@ As built, where it differs:
 - **Only over https.** A browser tells a server what a request is for only on a secure address, and the point above needs that.
 - Where that header does nothing, `<link>` and `<iframe>` are taken out of the page too: without any script they still called out.
 - A page of a session that is confined, or that a guest had a part in, never gets scripts.
+- The browser's Back goes through the steps a page made before it closes the page. Close and Escape close it at once.
+- At most three pages in an answer, 5 MB each. Search finds one by its title.
 
 A session can put a page in its answer that Discord could never show: designs side by side, a chart that can be tapped, a
 report with folds.

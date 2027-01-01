@@ -949,10 +949,14 @@ class Api:
         """What a session made, in the app's frame and nowhere else."""
         # Before anything else, so that it is used up however this ends.
         ticket = self._tickets.take(request.match_info["ticket"], _who(request))
-        if ticket is None or request.headers.get("Sec-Fetch-Dest") != "iframe":
+        if request.headers.get("Sec-Fetch-Dest") != "iframe":
             return web.Response(status=404, text="This page can only be opened in the app.",
                                 headers={"Cache-Control": "no-store"})
-        return pages.PageAnswer(ticket.html, scripts=ticket.scripts, inside=pages.keeps_in(request.headers.get("User-Agent", "")))
+        # One that is used or too old gets a page too, a fixed one, because the app can't see
+        # what became of its frame.
+        return pages.PageAnswer(
+            ticket.html if ticket else pages.TOO_LATE, scripts=bool(ticket and ticket.scripts),
+            inside=pages.keeps_in(request.headers.get("User-Agent", "")), status=200 if ticket else 404)
 
     async def _place(self, request: web.Request, what: str) -> tuple[str, int, int]:
         """The thread, the event and the place in it, of a thread the app knows."""

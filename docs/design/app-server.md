@@ -1204,9 +1204,24 @@ it can't do anything.
    count: `.html`, UTF-8, not empty, 5 MB, 3 in an answer. One that can't be kept was not handed
    over, so without the event log there are none. The session hears of each that did not arrive.
 10. **Discord gets the title and the picture**, never the page.
+11. **The app listens to nothing a page says.** There is no `message` listener on its window, and
+    a test keeps it so. A question stands in the answer with `/choices`, and the app shows those
+    same buttons under the page, next to it and never over it.
+12. **That a page is open is in memory only**, not in the address (`app/src/components/made-page.tsx`).
+    So a reload, a cold start, Back and the phone's reopening after a crash never bring one back,
+    and closing the app always gets out of one that hangs.
+13. **Closing takes the page away first and touches the history after.** A page writes its steps
+    in the same history, so the app goes back to its own entry by key (`navigation.traverseTo`,
+    `endStep` in `app/src/lib/router.ts`). When the page wrote so much that the browser dropped
+    that entry, the session becomes the first page there is.
+14. **The app can't see what became of a frame.** So a ticket that is used or too old answers with a
+    fixed page that says so, with the same walls, and after 12 seconds without an answer there
+    is "Try again", which asks for a new ticket.
 
 `python scripts/test_page_walls.py --list` asks real browsers: a page with 148 tries to get
-out, as it is built and with every wall taken away once. What came of it is in the finding
+out, as it is built and with every wall taken away once. `python scripts/page_open_check.py`
+opens and closes pages in the built app in the same browsers, also one that fills the history
+and one that never stops. What came of both is in the finding
 `2027-01-01-what-a-browser-stops-of-a-page-a-session-made`.
 
 ## Https
@@ -1325,6 +1340,7 @@ microphone works there. The words of a clip are invented too: no sound leaves th
 Pings go to a push service of its own on this machine: it prints a made-up `Subscription:`
 to hand to the page and a line `Pushed:` with the text of each ping. Never call the
 browser's real `subscribe()` in a test, that contacts Google.
+`signal-box` has three sessions with a page, and their links are printed (`app/fixtures/pages/`).
 It prints a pairing link. `--grow` lets one
 thread get new events, and gives two others a new answer in turn, every 30 seconds: with
 notifications on, that one is `Pushed:` within about two minutes. To see it on a screen,
@@ -1354,6 +1370,13 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   a newer browser than they do gets that hole back. Tried on Chromium 143, 156 and 159 and Firefox
   162 on a computer. **Not tried on a phone, in Android's own WebView or in Safari.**
 - Pages don't open on the plain address, and never in a tab of their own.
+- **The browser's Back goes through the steps of a page first**, one for each link inside it that was
+  tapped. A page that fills the history on purpose can use up all of them. Close and Escape
+  always work, and so does Back in the Android app, which closes what is open.
+- Escape inside a page goes to the page, and a page can keep the Tab key to itself. A tap on
+  Close, Back or F6 gets out.
+- When a page does not load because the connection went, the frame shows the browser's own
+  words for that. The app can't tell that from a page.
 - The plain address has no microphone and no pings, and no address works offline. The https one
   says so with a page of its own, once the app was opened there before.
 - Without Tailscale on the phone a ping comes in and the app does not open. Only the phone can keep

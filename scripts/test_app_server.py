@@ -78,6 +78,7 @@ from _app_world import (  # noqa: E402
     with_actions,
     with_deploys,
     with_answers,
+    with_pages,
     with_files,
     with_items,
     with_messages,
@@ -1895,6 +1896,10 @@ async def test_pages_out() -> None:
                 check((await load(address))[0] == 404, "and then it is used up")
             address = (await ask())[1]["address"]
             check([(await load(address))[0] for _ in range(2)] == [200, 404], "a second time there is nothing")
+            status, headers, body = await load(address)
+            check(status == 404 and b"took too long" in body and html.encode() not in body and policy(headers)["sandbox"] == ""
+                  and policy(headers)["script-src"] == "'none'" and policy(headers)["frame-ancestors"] == "'self'",
+                  "and the frame says so itself, without scripts", (status, body))
             both = (await ask())[1]["address"]
             check(sorted(g[0] for g in await asyncio.gather(load(both), load(both))) == [200, 404], "nor for two at once")
             other = (await ask(still))[1]["address"]
@@ -1950,7 +1955,7 @@ async def test_pages_out() -> None:
         print("\n  Only these answers are like that")
         async with serving(s) as server:
             phone = await paired(server)
-            loose = [path for path in ("/", "/index.html", "/page/x", "/page", "/nothing", f"/api/v1/threads/{tid}", "/page/x/../..", "/api/v1/home")
+            loose = [path for path in ("/", "/index.html", "/page", "/nothing", f"/api/v1/threads/{tid}", "/page/x/../..", "/api/v1/home")
                      if "sandbox" in (csp := policy((await phone.ask("GET", path, Sec_Fetch_Dest="iframe", User_Agent=NEW_BROWSER))[1]))
                      or csp["frame-ancestors"] != "'none'" or csp["default-src"] != "'none'" or "unsafe" in str(csp)]
             check(not loose, "the app and every other answer keep their own", loose)
@@ -4834,6 +4839,7 @@ async def _serve(port: int, app_dir: Path, grow: bool, pushes: PushService) -> N
         with_files(s, t, inbox)
         with_older(s, t, inbox)
         with_answers(s, t)
+        with_pages(s, t)
         into_copy(inbox, t["old_start"])
         inbox.old_secs = 0.8
         access, source = Access(TMP / "serve.json"), s.source(2.0)
@@ -4856,6 +4862,8 @@ async def _serve(port: int, app_dir: Path, grow: bool, pushes: PushService) -> N
         print(f"A conversation that is nearly full: #/thread/{t['full']}", flush=True)
         print(f"A thread with pictures: #/thread/{t['pictures']}", flush=True)
         print(f"A thread with files: #/thread/{t['files']}", flush=True)
+        print(f"Threads with a page: #/thread/{t['page_designs']} (with a question), #/thread/{t['page_chart']} (with a picture) "
+              f"and #/thread/{t['page_report']} (without scripts)", flush=True)
         print(f"Threads with messages that wait: #/thread/{t['msg_two']} and #/thread/{t['msg_chain']}", flush=True)
         print(f"Threads from before the log: #/thread/{t['old_only']} and #/thread/{t['old_start']}", flush=True)
         print("Results: #/repo/magpie/live and #/repo/driftwood/live", flush=True)

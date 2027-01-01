@@ -1,7 +1,7 @@
 import { createContext, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   AccountsResponse, ArchivePage, BotSettings, DevicesResponse, FamilyPage, FamilyRequest, HomeResponse, LatestResponse, LivePageResponse, LiveRowResponse,
-  OlderRequest, OlderResponse, ProjectFolders, RepoResponse, SearchRequest, SearchResponse, ThreadRequest, ThreadResponse,
+  OlderRequest, OlderResponse, PageTicket, ProjectFolders, RepoResponse, SearchRequest, SearchResponse, ThreadRequest, ThreadResponse,
 } from "../../contract";
 import { foldThread, settleRuns, type ViewItem } from "./fold";
 import { useKept, usePageMemory } from "./pages";
@@ -38,6 +38,8 @@ export interface AppData {
   picture(threadId: string, place: PicturePlace): Promise<Blob>;
   /** A file the bot sent, by its place in `files`. Rejects like `picture`. */
   file(threadId: string, place: PicturePlace): Promise<Blob>;
+  /** The way into a page a session made, for one load. By its place in `files`, and rejects like `picture`. */
+  page(threadId: string, place: PicturePlace): Promise<PageTicket>;
   /** Rejects as `stale` when a newer question of this device came in between. */
   search(request: SearchRequest): Promise<SearchResponse>;
   devices(): Promise<DevicesResponse>;

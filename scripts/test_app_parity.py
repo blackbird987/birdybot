@@ -428,6 +428,7 @@ IN_THE_APP: dict[str, str] = {
     "[choices]": "route:threads/{id}/choice",
     "[suggest]": "shown:components/suggestion.tsx:Suggestion",
     "[image]": "shown:components/gallery.tsx:Gallery",
+    "[page]": "shown:components/made-page.tsx:PageCard",
     "[chain]": "action:continue",
     "[spawn]": "route:threads/{id}/family",
     "[reply]": "route:threads/{id}/family",
@@ -439,9 +440,7 @@ IN_THE_APP: dict[str, str] = {
 }
 
 # Which build of leave-discord.md, and what of it.
-PLANNED: dict[str, tuple[int, str]] = {
-    "[page]": (10, "the card of a page a session made, and the page itself"),
-}
+PLANNED: dict[str, tuple[int, str]] = {}
 
 NO_PLAN: dict[str, str] = {
     "auth:sync": "a login from the other machine; its message does not say which account it is of, so nothing can "

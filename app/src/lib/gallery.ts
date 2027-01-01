@@ -1,4 +1,4 @@
-import type { PictureInfo } from "../../contract";
+import type { FileInfo, PictureInfo } from "../../contract";
 import type { ContentItem } from "./fold";
 import { headline } from "./format";
 import { Refused } from "./refused";
@@ -38,7 +38,18 @@ export function captionOf(item: ContentItem): string {
   return item.type === "card" ? headline(item.title) : "";
 }
 
+/** Whether this is a page a session made, and not a file to read or to save. */
+export const isPage = ({ open }: FileInfo): boolean => open === "page";
+
+/** The pictures of a message. One of a page belongs to its card, so that message has none. */
 export function shotsOf(item: ContentItem): Shot[] {
+  return item.type === "files" && item.files.some(isPage) ? [] : shotsIn(item);
+}
+
+/** The picture a page came with, for on its card. */
+export const pageShot = (item: ContentItem): Shot | null => shotsIn(item)[0] ?? null;
+
+function shotsIn(item: ContentItem): Shot[] {
   const pictures = "pictures" in item ? item.pictures : NONE;
   return pictures.map(({ at, width, height }) => {
     const name = nameAt(item, at);

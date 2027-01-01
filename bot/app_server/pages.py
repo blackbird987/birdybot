@@ -86,12 +86,19 @@ def headers(scripts: bool) -> dict[str, str]:
     }
 
 
+# In the frame, in the place of the page: the app can't see what became of a frame.
+TOO_LATE = (
+    b'<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>Not loaded</title>'
+    b'<body style="margin:0;padding:25vh 1.5rem;background:#050506;color:#d8d8dc;font:1rem/1.5 system-ui,sans-serif;text-align:center">'
+    b"<p>This took too long, so the page was not loaded.<p>Close this and open the page again.")
+
+
 class PageAnswer(web.Response):
     """The one answer that does not get the app's own policy. ``scripts``: this page may
     have them. ``inside``: this browser keeps a page off the network."""
 
-    def __init__(self, html: bytes, *, scripts: bool, inside: bool) -> None:
-        super().__init__(body=html if inside else _LINES.sub(b"<meta", html))
+    def __init__(self, html: bytes, *, scripts: bool, inside: bool, status: int = 200) -> None:
+        super().__init__(body=html if inside else _LINES.sub(b"<meta", html), status=status)
         self.policy = headers(scripts and inside)
 
 

@@ -14,7 +14,8 @@ import { foldName, TargetContext, useHolds } from "../components/landing";
 import { LaterButton } from "../components/later";
 import type { Heading } from "../components/links";
 import { LinkedContext } from "../components/markdown";
-import { Ask, Flags, MessageBody, type Pick, PickContext } from "../components/message";
+import { MadePages, useUnderPage } from "../components/made-page";
+import { Ask, Flags, MessageBody, PickedUnder, type Pick, PickContext } from "../components/message";
 import { FoldArrow, GlidingTitle, Unfold, useFold, useSteadyFold } from "../components/motion";
 import { type Side, ToNewest, useNewest } from "../components/newest";
 import { Content, HomeLink, Loading, Message, useTitle } from "../components/page";
@@ -212,6 +213,7 @@ function Answer({ item, pictures, repo }: { item: AnswerItem; pictures: readonly
   const asks = isOpenQuestion(item);
   const { before, question } = asks ? splitQuestion(item.body) : { before: item.body, question: null };
   const cost = costOf(item);
+  const under = useUnderPage(pictures);
   return (
     <article data-project={projectColor(repo)} className="space-y-3">
       <RemarksOn item={item}>
@@ -238,10 +240,12 @@ function Answer({ item, pictures, repo }: { item: AnswerItem; pictures: readonly
         )}
       </RemarksOn>
       {item.instanceId !== null && <AnswerOffers run={item.instanceId} />}
-      {asks && (
-        <Ask item={item}>
+      {asks ? (
+        <Ask item={item} under={under}>
           <p className="wrap-anywhere">{question ?? "Pick one"}</p>
         </Ask>
+      ) : (
+        <PickedUnder item={item} under={under} />
       )}
     </article>
   );
@@ -808,9 +812,11 @@ function WholeThread({ id, at, family: familyOpen, picture }: Shown) {
               <LinkedContext value={view?.linked ?? NONE_LINKED}>
                 <RemarkingContext value={view?.piece ? null : remarking}>
                   <TargetContext value={target}>
-                    <Content loaded={loaded} footer>
-                      {(value) => value && <Thread view={value} act={act} />}
-                    </Content>
+                    <MadePages threadId={id}>
+                      <Content loaded={loaded} footer>
+                        {(value) => value && <Thread view={value} act={act} />}
+                      </Content>
+                    </MadePages>
                   </TargetContext>
                 </RemarkingContext>
               </LinkedContext>

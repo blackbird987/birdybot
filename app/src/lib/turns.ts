@@ -2,6 +2,7 @@ import {
   type FilesItem, isContent, isOpenQuestion, isRunOver, type NoteItem, type RunItem, type SaidItem, type Turn, type ViewItem,
 } from "./fold";
 import { headline } from "./format";
+import { isPage } from "./gallery";
 
 /** How a turn stands: its last run, unless something in it waits on the owner. */
 export function turnState(turn: Turn): string {
@@ -71,7 +72,7 @@ const isStep = (item: ViewItem): boolean => {
 };
 /** Something to look at. It comes in the middle of a run, and is no step of it. */
 const isPictures = (item: ViewItem): item is FilesItem =>
-  item.type === "files" && item.pictures.length > 0 && !asksOwner(item);
+  item.type === "files" && (item.pictures.length > 0 || item.files.some(isPage)) && !asksOwner(item);
 
 /**
  * A turn as it is drawn: what happened during a run together, the rest apart.

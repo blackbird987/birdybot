@@ -1,7 +1,7 @@
 import type {
   AccountActionRequest, AccountsResponse, ActionRequest, AddProjectRequest, AddProjectResponse, ArchivePage, BotSettings, BrakeRequest, ChangeRequest, CloseRequest, CloseResponse, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
   HoldAnswerRequest, HoldChoice, HomeResponse, ItemActionRequest, LatestResponse, LivePageResponse, LiveRowResponse, OlderResponse, Opening,
-  NameRequest, NewScheduleRequest, PairRequest, PairResponse, PickRequest, PinRequest, ProjectFolders, ProjectRequest, ProjectResponse, PushKeyResponse, PushRequest, PushTestRequest, PushTestResponse, PutOffRequest, PutOffResponse, QuietRequest,
+  NameRequest, NewScheduleRequest, PageTicket, PairRequest, PairResponse, PickRequest, PinRequest, ProjectFolders, ProjectRequest, ProjectResponse, PushKeyResponse, PushRequest, PushTestRequest, PushTestResponse, PutOffRequest, PutOffResponse, QuietRequest,
   RepoResponse, RestartRequest, SayRequest, ScheduleRequest, SearchResponse, SentResponse, SettingsRequest, SignInCodeRequest, StartRequest, StartResponse, ThreadResponse,
   UndoCloseRequest, UndoCloseResponse,
 } from "../../contract";
@@ -268,6 +268,11 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         const response = await askAsDevice(`threads/${threadId}/events/${event}/files/${at}`, {}, FILE_TIMEOUT);
         if (!response.ok) throw await refusal(response);
         return response.blob();
+      },
+      async page(threadId, { event, at }) {
+        const response = await post(`threads/${threadId}/events/${event}/pages/${at}/ticket`, {}, askAsDevice);
+        if (!response.ok) throw await refusal(response);
+        return (await response.json()) as PageTicket;
       },
       async devices() {
         const devices = await get<DevicesResponse>("devices");

@@ -243,13 +243,16 @@ class Stage:
         """``data.copies``, the same for files that are no picture."""
         return [kept.data(at) for at, data in files if (kept := self.files.keep(data))]
 
-    def a_page(self, tid: str, name: str, html: str, ago: float, *, title: str = "", scripts: bool = True) -> int:
+    def a_page(self, tid: str, name: str, html: str, ago: float, *, title: str = "", scripts: bool = True,
+               picture: bytes | None = None) -> int:
         """The event of a page a session made, with the copy the bot keeps of it."""
         kept = self.files._make(MadePage(html.encode()))
         assert kept is not None
         told = {"name": name, "size": len(html.encode()), "title": title or name} | ({"scripts": True} if scripts else {})
+        shot: list[dict] = [] if picture is None else [{"name": f"{Path(name).stem}.png", "size": len(picture)}]
         return self.say(tid, "file", "", ago, message_id=self.id_at(ago), message_ids=[self.id_at(ago)],
-                        files=[told], copies=[kept.data(0)])
+                        files=[*shot, told], copies=[kept.data(len(shot))],
+                        **({"pictures": self.keep((0, picture))} if picture is not None else {}))
 
     def track(self, *ids: str) -> None:
         self.runner.tracked_ids |= frozenset(ids)
@@ -1617,6 +1620,40 @@ def with_answers(s: Stage, t: dict[str, str]) -> None:
           context_tokens=158_000, context_model="claude-opus-5-6")
     s.say(full, "result", "All twelve months are checked. Two tides in December were an hour off, and are right now.", 2 * HOUR,
           message_id=s.id_at(2 * HOUR), instance_id="q-7002", status="completed", origin="direct", shape="inline")
+
+
+SOME_PAGES = Path(__file__).resolve().parent.parent / "app" / "fixtures" / "pages"
+DESIGNS = ["A: one big number", "B: the printed table", "C: the line of the water"]
+
+
+def with_pages(s: Stage, t: dict[str, str]) -> None:
+    """One more project, with a page of every kind a session may hand over: with a
+    question that is open, with a picture, and from a session that gets no scripts."""
+    s.project("signal-box", "Everything that is drawn for the harbor board.")
+
+    def made(key: str, topic: str, asked: str, name: str, title: str, said: str, ago: float, *, scripts: bool = True,
+             picture: bytes | None = None, labels: list[str] | None = None) -> None:
+        tid = t[key] = s.thread("signal-box", topic, ago + HOUR, turn=ago, human=ago + 9 * MIN)
+        s.say(tid, "inbound", asked, ago + 9 * MIN, actor="owner", source="user_message", message_id=s.id_at(ago + 9 * MIN))
+        s.a_page(tid, name, (SOME_PAGES / name).read_text(encoding="utf-8"), ago + 5, title=title, scripts=scripts, picture=picture)
+        run = f"q-80{len(t)}"
+        buttons = [[{"label": label, "data": f"choice:{run}:{n}"}] for n, label in enumerate(labels or [])]
+        s.run(tid, ago=ago, id=run, channel_id=tid, summary=said, needs_input=bool(labels))
+        s.say(tid, "result", said, ago, message_id=s.id_at(ago), instance_id=run, status="completed", origin="direct",
+              shape="inline", meta={}, **({"buttons": buttons} if labels else {}))
+        if labels:
+            s.store.put_choice_offer(tid, {"instance_id": run, "msg_id": s.id_at(ago), "labels": labels, "repo": "signal-box",
+                                           "offered_at": time.time() - ago})
+
+    made("page_designs", "The tide on the board", "Show me a few ways to draw the next tide.", "designs.html",
+         "Three ways to draw the next tide",
+         "These are three ways to draw it, each at the size of the board.\n\nWhich one shall I build?", 14 * MIN, labels=DESIGNS)
+    made("page_chart", "Visitors of the lighthouse", "How many people came up this year?", "chart.html",
+         "Visitors per month", "July was the busiest month. Tap a month in the chart for its number.", 50 * MIN,
+         picture=png(1000, 625, (40, 90, 170)))
+    made("page_report", "Six stations, one report", "Write down how the six stations are doing.", "report.html",
+         "How the six stations are doing", "Five of the six are fine. What is wrong with the other one is in the report.",
+         3 * HOUR, scripts=False)
 
 
 def _conversations(s: Stage, t: dict[str, str]) -> None:
