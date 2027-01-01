@@ -14,7 +14,11 @@ import asyncio
 import contextlib
 import inspect
 import json
+import re
+import shutil
 import signal
+import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -26,7 +30,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _bootstrap  # noqa: E402,F401
 import aiohttp  # noqa: E402
 from _scripted_discord import (  # noqa: E402
-    A, B, FORUM, GUILD, LOBBY, OWNER, TOKEN, Discord, Machine, until)
+    A, B, C, FORUM, GUILD, LOBBY, OWNER, TOKEN, Discord, Machine, until)
+from test_app_inbox import UNSURE  # noqa: E402
+from test_cut_off_chains import VERIFY, after, plan, upto  # noqa: E402
 
 
 # --- The stand-in itself -------------------------------------------------------
@@ -535,7 +541,240 @@ async def copies_follow_what_became_of_a_waiting_message() -> None:
         assert not any("Never mind" in s or "Old words" in s for s in seen(server, A)), seen(server, A)
 
 
-HELPERS = ("until", "main", "up", "ready", "home", "says", "copied", "not_failed")
+PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+    "1f15c4890000000d49444154789c6360000000020001e221bc330000000049454e44ae426082")
+
+#: An hour in a minute. One ping is due every half of WATCHDOG_USEC.
+HOUR_SECS = 60
+HOUR = {"bot.config.SD_WATCHDOG_DOWN_GRACE_SECS": 5, "bot.config.START_DEADLINE_SECS": 5,
+        "bot.discord.connection.FIRST_PAUSE_SECS": 0.1, "bot.discord.connection.LONGEST_PAUSE_SECS": 3}
+
+
+async def thread_of(bot: Machine, thread: str) -> dict:
+    status, got = await bot.ask(f"/api/v1/threads/{thread}")
+    assert status == 200, (status, got)
+    return got
+
+
+async def no_debts(bot: Machine) -> None:
+    assert await until(lambda: bot.inside("return not bot._late_copies._debts"), 30)
+
+
+async def also_a_picture_a_page_and_a_choice() -> None:
+    """Made while away: each is in the app, the tap is taken, and Discord hears which
+    files it does not get. The session is not asked to share them again."""
+    async with machine(seams=QUICK) as (server, bot):
+        await up(bot)
+        (bot.repo / "chart.png").write_bytes(PNG)
+        (bot.repo / "page.html").write_text("<!doctype html><title>x</title><p>Hello</p>")
+        await server.away()
+        bot.cli([["say", "Here it is.\n\n[BOT_CMD: /image path=\"chart.png\" caption=\"The chart\"]\n"
+                  "[BOT_CMD: /page path=\"page.html\" title=\"The page\"]\n\nWhich one?\n\n"
+                  "[BOT_CMD: /choices]\n~~~choices\nThe left one\nThe right one\n~~~"]],
+                [["say", "The left one it is"]])
+        assert (await bot.say(A, "Show me two"))[0] == 200
+        assert await until(lambda: says(bot, A, "The left one"), 20)
+        got = {}
+
+        async def all_there() -> bool:
+            got.update(await thread_of(bot, A))
+            return all(n in json.dumps(got["events"]) for n in ("chart.png", "page.html", "Here it is."))
+        assert await until(all_there, 20), got["events"]
+        await not_failed(bot, A)
+        picture, page = (next(e for e in got["events"] if name in json.dumps(e["data"]))
+                         for name in ("chart.png", "page.html"))
+        status, raw = await bot.ask(f"/api/v1/threads/{A}/events/{picture['id']}/pictures/0")
+        assert status == 200 and raw == PNG, (status, raw[:80] if raw else raw)
+        status, ticket = await bot.ask(f"/api/v1/threads/{A}/events/{page['id']}/pages/0/ticket", {})
+        assert status == 200, (status, ticket)
+        button = re.search(r'"(choice:[^"]+)"', json.dumps(got)).group(1)
+        status, said = await bot.ask(f"/api/v1/threads/{A}/choice", {"id": str(uuid.uuid4()), "button": button})
+        assert status == 200, (status, said)
+        assert await until(lambda: says(bot, A, "The left one it is"), 20)
+        assert len(bot.journal()) == 2, bot.journal()
+        assert "did not" not in json.dumps(bot.journal()), "the session was asked to share it again"
+        await server.back()
+        await copied(server, A, "Show me two", "Here it is.", "The left one it is")
+        await no_debts(bot)
+        told = "\n".join(seen(server, A))
+        assert "chart.png" in told and "page" in told.lower(), told
+        assert not faults(bot), faults(bot)
+
+
+async def also_a_message_that_may_hold_a_secret() -> None:
+    """Held with the app's question alone. Answered: one turn. After a restart the
+    owner hears that it is gone."""
+    async with machine(seams=QUICK) as (server, bot):
+        await up(bot)
+        await server.away()
+        bot.cli([["say", "I got it"]])
+        status, got, sent = await bot.say(A, f"Use {UNSURE}")
+        assert status == 200 and got["state"] == "held" and got["question"], (status, got)
+        assert not bot.journal()
+        status, got = await bot.ask(f"/api/v1/sends/{sent}/answer", {
+            "id": str(uuid.uuid4()), "hold": got["question"]["hold"], "choice": "not_secret"})
+        assert status == 200 and got["state"] == "sent", (status, got)
+        assert await until(lambda: says(bot, A, "I got it"), 20)
+        status, got, _ = await bot.say(B, f"And {UNSURE[::-1]}")
+        assert status == 200 and got["state"] == "held", (status, got)
+        await bot.stop()
+        bot.start()
+        assert await until(lambda: home(bot), 20)
+        assert await until(lambda: bot.inside(
+            "from bot.engine import notices\n"
+            "return 'hold_dropped' in str(bot._store.get_platform_state('discord') or {}) or "
+            "'hold_dropped' in __import__('json').dumps(bot._store._platform_state)"), 20), "nobody was told"
+        await server.back()
+        await copied(server, A, "I got it")
+        assert len(bot.journal()) == 1
+        assert not any(UNSURE[::-1] in s for s in seen(server, B)), "a held message got out"
+
+
+async def also_a_close() -> None:
+    """Counts at once. Discord's own close comes when it is back, and a late copy
+    does not leave the closed session open."""
+    async with machine(seams={**QUICK, "bot.discord.app_closing.UNDO_SECS": 2}) as (server, bot):
+        await up(bot)
+        await server.away()
+        bot.cli([["say", "All of it is done"]])
+        assert (await bot.say(A, "Finish it"))[0] == 200
+        assert await until(lambda: says(bot, A, "All of it is done"), 20)
+
+        async def can_close() -> str | None:
+            # By its last answer, and not by the thread as before there was one.
+            target = (await thread_of(bot, A))["actions"]["can"].get("close")
+            return target if target != A else None
+        assert await until(can_close, 20), (await thread_of(bot, A))["actions"]
+        status, got = await bot.ask("/api/v1/sessions/close", {"id": str(uuid.uuid4()), "threads": [
+            {"thread": A, "target": await can_close(), "confirmed": True}]})
+        assert status == 200 and got["closed"] == [A], (status, got)
+        assert (await thread_of(bot, A))["thread"]["state"] == "closed"
+        await asyncio.sleep(3)
+        await server.back()
+        await copied(server, A, "Finish it", "All of it is done")
+        await no_debts(bot)
+        assert await until(lambda: server.channels[A]["thread_metadata"]["archived"], 60), "still open in Discord"
+        assert (await thread_of(bot, A))["thread"]["state"] == "closed"
+
+
+async def also_a_comeback_in_the_middle_of_a_chain() -> None:
+    """A chain goes on without Discord, and what runs when Discord is back leaves it alone."""
+    async with machine(seams=QUICK) as (server, bot):
+        await up(bot)
+        runs = [plan(), *upto("verify")]
+        bot.cli(*runs, [["gate"], *VERIFY], *after("verify"))
+        await server.away()
+        assert (await bot.say(A, "ship it"))[0] == 200
+        assert await until(lambda: bot.journal("hang"), 60), bot.log_text()[-3000:]
+        await server.back()
+        assert await until(lambda: bot.inside("return bot._ready_event.is_set()"), 60)
+        await asyncio.sleep(5)
+        merged = lambda: subprocess.run(  # noqa: E731
+            ["git", "log", "--oneline", "-20"], cwd=bot.repo, capture_output=True, text=True).stdout
+        assert "Merge" not in merged(), "the comeback merged a chain at work"
+        bot.open_gate()
+        assert await until(lambda: "Add a" in merged(), 60), (merged(), bot.log_text()[-3000:])
+        assert await until(lambda: bot.inside("return not bot._store.get_all_autopilot_chains()"), 60)
+        assert len(bot.journal()) == len(runs) + 1 + len(after("verify")), len(bot.journal())
+        await no_debts(bot)
+        assert not faults(bot), faults(bot)
+
+
+async def also_an_hour_away() -> None:
+    """(g) With clocks sixty times as fast: no restart, and never a missed ping."""
+    await asyncio.gather(an_hour(from_the_start=False), an_hour(from_the_start=True))
+
+
+async def an_hour(*, from_the_start: bool) -> None:
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    path = Path(tempfile.mkdtemp(prefix="sd-")) / "notify"
+    sock.bind(str(path))
+    sock.setblocking(False)
+    pings: list[float] = []
+
+    async def listen() -> None:
+        while True:
+            if b"WATCHDOG=1" in await asyncio.get_running_loop().sock_recv(sock, 4096):
+                pings.append(time.monotonic())
+    ear = asyncio.create_task(listen())
+    try:
+        async with machine(seams={**QUICK, **HOUR}) as (server, bot):
+            real = bot._env
+            bot._env = lambda: {**real(), "NOTIFY_SOCKET": str(path), "WATCHDOG_USEC": "4000000"}
+            bot.cli([["say", "Still at work"]])
+            if from_the_start:
+                await server.away()
+                bot.start()
+            else:
+                await up(bot)
+                await server.away()
+            assert await until(lambda: len(pings) > 1, 20), "no ping at all"
+            await asyncio.sleep(HOUR_SECS)
+            assert (await bot.say(A, "Are you there?"))[0] == 200
+            assert await until(lambda: says(bot, A, "Still at work"), 20)
+            await server.back()
+            await copied(server, A, "Are you there?", "Still at work")
+            assert bot.proc.poll() is None, "the process ended"
+            longest = max(b - a for a, b in zip(pings, [*pings[1:], time.monotonic()], strict=True))
+            assert longest < 4, f"{longest:.1f} s without a ping"
+            assert not faults(bot), faults(bot)
+    finally:
+        ear.cancel()
+        sock.close()
+        shutil.rmtree(path.parent, ignore_errors=True)
+
+
+async def also_what_is_given_up() -> None:
+    """A thread that is gone or locked, and what is too old: settled once, and said once."""
+    async with machine(seams=QUICK) as (server, bot):
+        await up(bot)
+        await server.away()
+        bot.cli([["say", "For the lost one"]], [["say", "For the locked one"]], [["say", "For the old one"]])
+        for thread, answer in ((A, "For the lost one"), (B, "For the locked one"), (C, "For the old one")):
+            assert (await bot.say(thread, "Hello"))[0] == 200
+            assert await until(lambda: says(bot, thread, answer), 20)
+        await asyncio.sleep(1)
+        await bot.inside(f"for d in bot._late_copies._debts.values():\n    if d.thread == {C!r}:\n        d.at -= 8 * 86400")
+        del server.channels[A]
+        server.channels[B]["thread_metadata"]["locked"] = True
+        await server.back()
+        await no_debts(bot)
+        assert not seen(server, B) and not seen(server, C), (seen(server, B), seen(server, C))
+        said = [line for line in bot.log_text().splitlines() if "stays out of Discord" in line]
+        assert len(said) == 6, said
+        for thread, answer in ((B, "For the locked one"), (C, "For the old one")):
+            assert await says(bot, thread, answer)
+            await not_failed(bot, thread)
+        await bot.stop()
+        await up(bot)
+        await asyncio.sleep(3)
+        assert len([x for x in bot.log_text().splitlines() if "stays out of Discord" in x]) == 6
+
+
+async def also_since_when_and_who_goes_first() -> None:
+    """The first copy says since when. A live answer waits for the copies of its thread."""
+    seams = {**QUICK, "bot.discord.late_copies.NO_WORDS_SECS": 0, "bot.discord.late_copies.PAUSE_SECS": 1}
+    async with machine(seams=seams) as (server, bot):
+        await up(bot)
+        await server.away()
+        bot.cli([["say", "Number one"]], [["say", "Number two"]], [["gate"], ["say", "The live one"]])
+        for n in ("one", "two"):
+            assert (await bot.say(A, f"Ask {n}"))[0] == 200
+            assert await until(lambda: says(bot, A, f"Number {n}"), 20)
+        assert (await bot.say(A, "Ask live"))[0] == 200
+        assert await until(lambda: bot.journal("hang"), 20)
+        await server.back()
+        assert await until(lambda: bot.inside("return bot._ready_event.is_set() and __import__("
+                                              "'bot.discord.reach', fromlist=['x']).there()"), 30)
+        bot.open_gate()
+        await copied(server, A, "Ask one", "Number one", "Ask two", "Number two", "Ask live", "The live one")
+        since = [s for s in seen(server, A) if "this is from <t:" in s]
+        assert len(since) == 1 and "Ask one" in since[0], since
+
+
+HELPERS = ("until", "main", "up", "ready", "home", "says", "copied", "not_failed",
+           "thread_of", "no_debts", "an_hour")
 TESTS = [value for name, value in list(globals().items())
          if inspect.iscoroutinefunction(value) and name not in HELPERS]
 

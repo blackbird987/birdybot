@@ -549,7 +549,8 @@ class Machine:
         (self.code / ".env").write_text("".join(f"{k}={v}\n" for k, v in {
             "DISCORD_BOT_TOKEN": TOKEN, "DISCORD_GUILD_ID": GUILD, "DISCORD_CATEGORY_ID": CATEGORY,
             "DISCORD_LOBBY_CHANNEL_ID": LOBBY, "DISCORD_USER_ID": OWNER, "DATA_DIR": self.data,
-            "CLAUDE_BINARY": cli, "CLAUDE_CONFIG_DIR": self.claude, "APP_HOST": "127.0.0.1",
+            "CLAUDE_BINARY": cli, "CLAUDE_CONFIG_DIR": self.claude,
+            "CLAUDE_ACCOUNTS": self.claude, "APP_HOST": "127.0.0.1",
             "APP_PORT": self.port, "SESSION_SCOPES_ENABLED": "0", "MEM_ADMISSION_ENABLED": "0",
             "QUIET_HOURS": "off", "AUTO_UPDATE_ENABLED": "0", "OOMD_AWARE_ENABLED": "0", **env}.items()))
         self._pair()
