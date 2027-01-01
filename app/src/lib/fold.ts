@@ -27,6 +27,8 @@ interface MessageItem extends Item {
   instanceId: string | null;
   edited: boolean;
   delivered: boolean;
+  /** Discord could not be reached, and does not have it yet. */
+  late: boolean;
   /** Type name of what the send raised. */
   sendError: string | null;
   buttons: ButtonView[];
@@ -217,7 +219,8 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
       pieces: [],
       instanceId: event.instance_id,
       edited: false,
-      delivered: sent.delivered !== false,
+      delivered: sent.late === true || sent.delivered !== false,
+      late: sent.late === true,
       sendError: sent.error ?? null,
       buttons: toButtons(sent.buttons),
       buttonsOpen: true,
@@ -228,7 +231,7 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
         const d = event.data;
         add(
           {
-            ...message(),
+            ...message(d.late ? { late: true } : {}),
             type: "said",
             messageId: event.message_id,
             actor: event.actor,
@@ -446,6 +449,16 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
         const { count } = event.data;
         const what = count === 1 ? "The text of one event was" : `The text of ${count} events was`;
         add({ ...base, type: "line", text: `${what} removed from the log` }, null);
+        break;
+      }
+
+      // No news: only the messages that show something which was here already.
+      case "copied": {
+        const item = items.get(`e${event.data.of}`);
+        if (!isContent(item)) break;
+        item.late = false;
+        for (const id of event.data.message_ids ?? []) link(item.key, id);
+        if ((messagesOf.get(item.key)?.size ?? 0) > 1) split.add(item.key);
         break;
       }
 

@@ -19,6 +19,7 @@ import sys
 import tempfile
 import time
 import traceback
+import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -285,14 +286,17 @@ async def says(bot: Machine, thread: str, text: str) -> bool:
 
 
 def faults(bot: Machine) -> list[str]:
-    """What the process logged as a traceback, by its last line."""
-    found, inside = [], False
+    """What the process logged as a traceback, by its last line. Not what discord.py
+    says itself while it looks for the gateway again."""
+    found, inside, before = [], False, ""
     for line in bot.log_text().splitlines():
         if line.startswith("Traceback"):
-            inside = True
+            inside = "Attempting a reconnect" not in before
         elif inside and line and not line.startswith((" ", "+")):
             found.append(line)
             inside = False
+        if line:
+            before = line
     return found
 
 
@@ -382,7 +386,156 @@ async def a_wrong_token_as_ever() -> None:
         assert sum("users/@me" in str(c) for c in server.calls) == tries, "it went on trying"
 
 
-HELPERS = ("until", "main", "up", "ready", "home", "says")
+# --- What is made up later ------------------------------------------------------
+
+LATE_LINE = "Discord couldn't be reached"
+QUICK = {"bot.discord.reach.PROBE_PAUSES": [0.5, 1, 2], "bot.discord.late_copies.PAUSE_SECS": 0.1,
+         "bot.discord.connection.LONGEST_PAUSE_SECS": 5}
+
+
+def once(server: Discord, thread: str, *texts: str) -> bool:
+    """Each of these stands in Discord, in this order, one time."""
+    shown = [server.reads(m) for m in server.by_bot(thread)]
+    places = [[i for i, said in enumerate(shown) if text in said] for text in texts]
+    return all(len(at) == 1 for at in places) and places == sorted(places)
+
+
+def seen(server: Discord, thread: str) -> list[str]:
+    return [server.reads(m) for m in server.by_bot(thread)]
+
+
+async def copied(server: Discord, thread: str, *texts: str, secs: float = 60) -> None:
+    assert await until(lambda: once(server, thread, *texts), secs), seen(server, thread)
+    await asyncio.sleep(2)
+    assert once(server, thread, *texts), ("not once any more", seen(server, thread))
+
+
+async def not_failed(bot: Machine, thread: str) -> None:
+    """Nothing in the conversation is told as one that did not arrive."""
+    _, got = await bot.ask(f"/api/v1/threads/{thread}")
+    wrong = [e for e in got["events"] if e["kind"] != "progress" and (e.get("data") or {}).get("delivered") is False
+             and not (e.get("data") or {}).get("late")]
+    assert not wrong, wrong
+
+
+async def copies_of_what_was_said_before_discord_came() -> None:
+    """(a) Away at the start: a message gets its answer, and Discord has both later."""
+    async with machine(seams=QUICK) as (server, bot):
+        await server.away()
+        bot.cli([["say", "The first answer"]], [["say", "The second answer"]])
+        bot.start()
+        assert await until(lambda: home(bot), 20)
+        for asked, answer in (("A first question", "The first answer"), ("And a second", "The second answer")):
+            status, got, _ = await bot.say(A, asked)
+            assert status == 200, (status, got)
+            assert await until(lambda: says(bot, A, answer), 20), answer
+        await not_failed(bot, A)
+        assert not server.by_bot(A)
+        await server.back()
+        await copied(server, A, "A first question", "The first answer", "And a second", "The second answer")
+        assert len(bot.journal()) == 2, "a copy started a turn"
+        assert not any(m.get("mentions") for m in server.by_bot(A))
+        assert not faults(bot), faults(bot)
+
+
+async def copies_of_an_answer_it_was_gone_for() -> None:
+    """(b) Gone halfway: the run ends as ever, and its answer is not told as failed."""
+    async with machine(seams=QUICK) as (server, bot):
+        await up(bot)
+        bot.cli([["gate"], ["say", "Ended without Discord"]])
+        assert (await bot.say(A, "Work on it"))[0] == 200
+        assert await until(lambda: bot.journal("hang"), 20)
+        await server.away()
+        bot.open_gate()
+        began = time.monotonic()
+        assert await until(lambda: says(bot, A, "Ended without Discord"), 20)
+        assert time.monotonic() - began < 5, "the answer waited for Discord"
+        await not_failed(bot, A)
+        await asyncio.sleep(1)
+        await server.back()
+        await copied(server, A, "Work on it", "Ended without Discord")
+        assert not faults(bot), faults(bot)
+
+
+async def copies_never_twice_when_the_answer_got_lost() -> None:
+    """(c) Discord took a message, and the line broke before it said so."""
+    async with machine(seams=QUICK) as (server, bot):
+        await up(bot)
+        bot.cli([["gate"], ["say", "An answer that stands there"]])
+        server.take_and_break = 1
+        status, got, _ = await bot.say(A, "A question that stands there")
+        assert status == 200, (status, got)
+        assert await until(lambda: bot.journal("hang"), 20), "no turn"
+        await copied(server, A, "A question that stands there")
+        server.take_and_break = 1
+        bot.open_gate()
+        assert await until(lambda: says(bot, A, "An answer that stands there"), 20)
+        await copied(server, A, "A question that stands there", "An answer that stands there")
+        assert len(bot.journal()) == 1
+
+
+async def copies_survive_the_end_of_the_process() -> None:
+    """(d) Stopped, and killed, with copies owed."""
+    async with machine(seams=QUICK) as (server, bot):
+        for n, how in enumerate((signal.SIGTERM, signal.SIGKILL)):
+            await up(bot)
+            await server.away()
+            bot.cli([["say", f"Answer {n}"]])
+            assert (await bot.say(B, f"Question {n}"))[0] == 200
+            assert await until(lambda: says(bot, B, f"Answer {n}"), 20)
+            await asyncio.sleep(1)
+            await bot.stop(how)
+            await server.back()
+            await up(bot)
+            await copied(server, B, f"Question {n}", f"Answer {n}")
+            assert await until(lambda: bot.inside("return not bot._late_copies._debts"), 10)
+            await bot.stop()
+        assert len(bot.journal()) == 2
+
+
+async def copies_and_no_run_that_waits_for_a_503() -> None:
+    """(e) Discord answers, but only with a 503."""
+    async with machine(seams=QUICK) as (server, bot):
+        await up(bot)
+        await server.away("503", gateway=False)
+        for n in range(3):
+            bot.cli([["say", f"Quick {n}"]])
+            began = time.monotonic()
+            assert (await bot.say(A, f"Ask {n}"))[0] == 200
+            assert await until(lambda: says(bot, A, f"Quick {n}"), 20)
+            assert time.monotonic() - began < 5, f"{time.monotonic() - began:.1f} s"
+        await not_failed(bot, A)
+        await server.back()
+        await copied(server, A, *(t for n in range(3) for t in (f"Ask {n}", f"Quick {n}")))
+        assert not faults(bot), faults(bot)
+
+
+async def copies_follow_what_became_of_a_waiting_message() -> None:
+    """Cancelled: it never comes to Discord. Changed: with the new words."""
+    async with machine(seams=QUICK) as (server, bot):
+        await up(bot)
+        bot.cli([["gate"], ["say", "The long one"]], [["say", "To the new words"]])
+        assert (await bot.say(A, "Long work"))[0] == 200
+        assert await until(lambda: bot.journal("hang"), 20)
+        await server.away()
+        _, _, gone = await bot.say(A, "Never mind this")
+        _, _, other = await bot.say(A, "Old words")
+        _, got = await bot.ask(f"/api/v1/threads/{A}")
+        first, second = ({m["client_id"]: m for m in got["waiting"]}[id_] for id_ in (gone, other))
+        status, said = await bot.ask(f"/api/v1/threads/{A}/action", {
+            "id": str(uuid.uuid4()), "action": "cancel_waiting", "target": first["id"], "message_id": None})
+        assert status == 200, (status, said)
+        status, said = await bot.ask(f"/api/v1/threads/{A}/waiting/{second['id']}", {
+            "id": str(uuid.uuid4()), "text": "New words", "revision": second["revision"]})
+        assert status == 200, (status, said)
+        bot.open_gate()
+        assert await until(lambda: says(bot, A, "To the new words"), 20)
+        await server.back()
+        await copied(server, A, "Long work", "New words", "To the new words")
+        assert not any("Never mind" in s or "Old words" in s for s in seen(server, A)), seen(server, A)
+
+
+HELPERS = ("until", "main", "up", "ready", "home", "says", "copied", "not_failed")
 TESTS = [value for name, value in list(globals().items())
          if inspect.iscoroutinefunction(value) and name not in HELPERS]
 

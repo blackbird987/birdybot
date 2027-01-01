@@ -1,6 +1,7 @@
 import { Archive, GitBranch, GitMerge } from "lucide-react";
 import { useCallback } from "react";
 import type { ArchiveEntry, BranchEntry, RepoResponse } from "../../contract";
+import { awayLine } from "../components/away";
 import { DeployDrawer } from "../components/deploy";
 import { Drawer } from "../components/drawer";
 import { ActiveGroups } from "../components/entries";
@@ -10,7 +11,7 @@ import { More, PagedRows } from "../components/more";
 import { Slide } from "../components/motion";
 import { NewSessionIn } from "../components/new-session";
 import { useOnItsWay, useStuck } from "../components/not-sent";
-import { AT_THE_BOTTOM, Content, DiscordAway, HomeLink, Message, useScroll, useTitle } from "../components/page";
+import { AT_THE_BOTTOM, Content, HomeLink, Message, useScroll, useTitle } from "../components/page";
 import { Empty, Panel } from "../components/panel";
 import { ProjectDrawer } from "../components/project-about";
 import { ProjectMark } from "../components/project";
@@ -182,7 +183,7 @@ function SessionsTab({ loaded }: { loaded: Loaded<RepoResponse | null> }) {
   return (
     <>
       <Content loaded={loaded}>{(page) => page && <Repo page={page} />}</Content>
-      <DiscordAway since={now?.discord_away_since} className={AT_THE_BOTTOM} />
+      {awayLine(now, AT_THE_BOTTOM)}
     </>
   );
 }

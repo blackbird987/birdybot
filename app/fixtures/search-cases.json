@@ -1797,6 +1797,392 @@
      }
     }
    ]
+  },
+  {
+   "name": "what Discord got later is said once, and a later edit is about it",
+   "events": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "How high is the tide?",
+     "data": {
+      "client_id": "c-1",
+      "message_ids": [],
+      "late": true,
+      "owed": [
+       {
+        "content": "How high is the tide?"
+       }
+      ],
+      "not_here": []
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "kind": "result",
+     "actor": "session",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "About two meters",
+     "data": {
+      "late": true,
+      "delivered": false,
+      "owed": [
+       {
+        "content": "About two meters"
+       }
+      ]
+     }
+    },
+    {
+     "id": 3,
+     "ts": 1760000180,
+     "kind": "copied",
+     "actor": "bot",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "of": 1,
+      "thread": "900000001",
+      "message_ids": [
+       "900000000000000101"
+      ]
+     }
+    },
+    {
+     "id": 4,
+     "ts": 1760000240,
+     "kind": "copied",
+     "actor": "bot",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "of": 2,
+      "thread": "900000001",
+      "message_ids": [
+       "900000000000000102"
+      ]
+     }
+    },
+    {
+     "id": 5,
+     "ts": 1760000300,
+     "kind": "edit",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": null,
+     "body": "About three meters",
+     "data": {}
+    }
+   ],
+   "said": [
+    {
+     "id": 1,
+     "who": "owner",
+     "text": "How high is the tide?"
+    },
+    {
+     "id": 2,
+     "who": "session",
+     "text": "About three meters"
+    }
+   ],
+   "public": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "thread_id": "900000001",
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "How high is the tide?",
+     "data": {
+      "client_id": "c-1",
+      "message_ids": [],
+      "late": true
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "thread_id": "900000001",
+     "kind": "result",
+     "actor": "session",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "About two meters",
+     "data": {
+      "late": true,
+      "delivered": false
+     }
+    },
+    {
+     "id": 3,
+     "ts": 1760000180,
+     "thread_id": "900000001",
+     "kind": "copied",
+     "actor": "bot",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "of": 1,
+      "thread": "900000001",
+      "message_ids": [
+       "900000000000000101"
+      ]
+     }
+    },
+    {
+     "id": 4,
+     "ts": 1760000240,
+     "thread_id": "900000001",
+     "kind": "copied",
+     "actor": "bot",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "of": 2,
+      "thread": "900000001",
+      "message_ids": [
+       "900000000000000102"
+      ]
+     }
+    },
+    {
+     "id": 5,
+     "ts": 1760000300,
+     "thread_id": "900000001",
+     "kind": "edit",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": null,
+     "body": "About three meters",
+     "data": {}
+    }
+   ]
+  },
+  {
+   "name": "a late copy in pieces, one that was given up, and one of nothing that is here",
+   "events": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "kind": "result",
+     "actor": "session",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "About two meters",
+     "data": {
+      "late": true,
+      "delivered": false
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "kind": "result",
+     "actor": "session",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "And falling",
+     "data": {
+      "late": true,
+      "delivered": false
+     }
+    },
+    {
+     "id": 3,
+     "ts": 1760000180,
+     "kind": "copied",
+     "actor": "bot",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "of": 1,
+      "thread": "900000001",
+      "message_ids": [
+       "900000000000000101",
+       "900000000000000102"
+      ]
+     }
+    },
+    {
+     "id": 4,
+     "ts": 1760000240,
+     "kind": "copied",
+     "actor": "bot",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "of": 2,
+      "thread": "900000001",
+      "given_up": "too old"
+     }
+    },
+    {
+     "id": 5,
+     "ts": 1760000300,
+     "kind": "copied",
+     "actor": "bot",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "of": 77,
+      "thread": "900000001",
+      "message_ids": [
+       "900000000000000103"
+      ]
+     }
+    },
+    {
+     "id": 6,
+     "ts": 1760000360,
+     "kind": "edit",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": null,
+     "body": "Only the second piece",
+     "data": {}
+    }
+   ],
+   "said": [
+    {
+     "id": 1,
+     "who": "session",
+     "text": "About two meters"
+    },
+    {
+     "id": 2,
+     "who": "session",
+     "text": "And falling"
+    }
+   ],
+   "public": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "thread_id": "900000001",
+     "kind": "result",
+     "actor": "session",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "About two meters",
+     "data": {
+      "late": true,
+      "delivered": false
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "thread_id": "900000001",
+     "kind": "result",
+     "actor": "session",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "And falling",
+     "data": {
+      "late": true,
+      "delivered": false
+     }
+    },
+    {
+     "id": 3,
+     "ts": 1760000180,
+     "thread_id": "900000001",
+     "kind": "copied",
+     "actor": "bot",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "of": 1,
+      "thread": "900000001",
+      "message_ids": [
+       "900000000000000101",
+       "900000000000000102"
+      ]
+     }
+    },
+    {
+     "id": 4,
+     "ts": 1760000240,
+     "thread_id": "900000001",
+     "kind": "copied",
+     "actor": "bot",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "of": 2,
+      "thread": "900000001",
+      "given_up": "too old"
+     }
+    },
+    {
+     "id": 5,
+     "ts": 1760000300,
+     "thread_id": "900000001",
+     "kind": "copied",
+     "actor": "bot",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "of": 77,
+      "thread": "900000001",
+      "message_ids": [
+       "900000000000000103"
+      ]
+     }
+    },
+    {
+     "id": 6,
+     "ts": 1760000360,
+     "thread_id": "900000001",
+     "kind": "edit",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": null,
+     "body": "Only the second piece",
+     "data": {}
+    }
+   ]
   }
  ],
  "pieces": [

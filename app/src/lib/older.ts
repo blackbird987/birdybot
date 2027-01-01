@@ -46,7 +46,7 @@ export function olderItems(messages: readonly OlderMessage[]): ViewItem[] {
   return whole.flatMap((message, n): ViewItem[] => {
     const { id, at: ts, from, text: body, pictures, pieces } = message;
     const base = {
-      key: `old:${id}`, id: 0, ts, body, old: id, pieces, instanceId: null, edited: false, delivered: true, sendError: null,
+      key: `old:${id}`, id: 0, ts, body, old: id, pieces, instanceId: null, edited: false, delivered: true, late: false, sendError: null,
       buttons: [], buttonsOpen: false,
     };
     const said = (actor: SaidItem["actor"], automated: boolean): SaidItem => ({

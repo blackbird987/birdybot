@@ -193,6 +193,18 @@ describe("messages", () => {
     expect(item).toMatchObject({ delivered: false, sendError: "Forbidden" });
   });
 
+  it("one that Discord gets later did arrive, and a copy of it is no news", () => {
+    const owed = { late: true, delivered: false } as const;
+    const wait = only(fold((add) => add(1, "result", "x", owed)));
+    expect(wait).toMatchObject({ type: "answer", delivered: true, late: true, sendError: null });
+    const there = only(fold((add, r) => {
+      add(3, "result", "x", owed);
+      add(2, "copied", "", { of: r.events[0]!.id, thread: "900000001", message_ids: [fakeId(71)] });
+      add(1, "edit", "y", {}, { msg: 71 });
+    }));
+    expect(there).toMatchObject({ type: "answer", body: "y", late: false });
+  });
+
   it("keeps an answer whole when Discord folds it", () => {
     const item = only(fold((add) => {
       add(3, "result", "whole", { buttons: [[{ label: "Full", data: "expand:1" }]] }, { msg: 1 });

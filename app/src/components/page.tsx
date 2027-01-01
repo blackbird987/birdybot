@@ -1,6 +1,5 @@
 import { type ReactNode, useEffect, useLayoutEffect, useState } from "react";
 import { askAgain, type Loaded } from "../lib/data";
-import { when } from "../lib/format";
 import { usePageMemory } from "../lib/pages";
 import { AWAY, useAway } from "../lib/reach";
 import { useRestarting } from "../lib/restart";
@@ -82,16 +81,6 @@ export function Outdated({ className }: { className?: string }) {
   return (
     <p role="status" className={cn("rounded-[0.875rem] border bg-muted px-4 py-2.5 text-sm text-medium", className)}>
       {restarting ? RESTARTING : `This is from earlier. ${away ? AWAY[away] : "The newest could not be loaded."}`}
-    </p>
-  );
-}
-
-/** One quiet line, for as long as it lasts. The bot only says since when after a minute. */
-export function DiscordAway({ since, className }: { since: number | null | undefined; className?: string }) {
-  if (since == null) return null;
-  return (
-    <p role="status" className={cn("rounded-[0.875rem] border bg-muted px-4 py-2.5 text-sm text-medium", className)}>
-      {`Discord can\u2019t be reached since ${when(since, Date.now() / 1000)}. Your sessions go on here.`}
     </p>
   );
 }

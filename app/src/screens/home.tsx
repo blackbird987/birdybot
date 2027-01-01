@@ -1,11 +1,12 @@
 import { ChevronRight, Settings as SettingsIcon } from "lucide-react";
 import type { HomeResponse } from "../../contract";
 import { ActiveGroups, NoticeRows, OutcomeRows } from "../components/entries";
+import { awayLine } from "../components/away";
 import { FromTheBot } from "../components/from-bot";
 import { NewSession } from "../components/new-session";
 import { NewVersion } from "../components/new-version";
 import { useOnItsWay, useStuck } from "../components/not-sent";
-import { AT_THE_BOTTOM, Content, DiscordAway, useScroll, useTitle } from "../components/page";
+import { AT_THE_BOTTOM, Content, useScroll, useTitle } from "../components/page";
 import { Empty, Panel, Section } from "../components/panel";
 import { Projects, useNewOrder } from "../components/projects";
 import { SearchLink } from "../components/search-link";
@@ -147,7 +148,7 @@ export function HomeScreen({ sample, view }: { sample: Sample; view: HomeView })
         {(value) => (
           <>
             <Home home={value} view={view} />
-            {loaded.state === "ready" && !loaded.outdated && <DiscordAway since={value.discord_away_since} className={AT_THE_BOTTOM} />}
+            {loaded.state === "ready" && !loaded.outdated && awayLine(value, AT_THE_BOTTOM)}
           </>
         )}
       </Content>

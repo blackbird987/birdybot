@@ -186,6 +186,7 @@ MANIFEST_LINK = '<link rel="manifest" href="./app.webmanifest" />'
 # Where the app may still name Discord, and why there is no way around it.
 NAMES_DISCORD = {
     "app/src/screens/pair.tsx": "a first code comes from /app pair when no device is connected",
+    "app/src/components/away.tsx": "the one line that says why new sessions and older messages have to wait",
 }
 _COMMENT = re.compile(r"/\*.*?\*/|(?<![:\"'`])//[^\n]*", re.S)
 
