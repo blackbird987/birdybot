@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useState } from "react";
 import { askAgain, type Loaded } from "../lib/data";
+import { when } from "../lib/format";
 import { usePageMemory } from "../lib/pages";
 import { AWAY, useAway } from "../lib/reach";
 import { useRestarting } from "../lib/restart";
@@ -85,6 +86,19 @@ export function Outdated({ className }: { className?: string }) {
   );
 }
 
+/** One quiet line, for as long as it lasts. The bot only says since when after a minute. */
+export function DiscordAway({ since, className }: { since: number | null | undefined; className?: string }) {
+  if (since == null) return null;
+  return (
+    <p role="status" className={cn("rounded-[0.875rem] border bg-muted px-4 py-2.5 text-sm text-medium", className)}>
+      {`Discord can\u2019t be reached since ${when(since, Date.now() / 1000)}. Your sessions go on here.`}
+    </p>
+  );
+}
+
+/** Stuck to the bottom of the screen: it comes and goes without moving what you read. */
+export const AT_THE_BOTTOM = "sticky bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 mx-3 mt-3";
+
 /** What a page shows, or why it does not yet. `footer`: a bar at the bottom of the page says when it is outdated. */
 export function Content<T>({ loaded, footer = false, children }: {
   loaded: Loaded<T>;
@@ -98,10 +112,7 @@ export function Content<T>({ loaded, footer = false, children }: {
   return (
     <div className={late ? "ease-content" : undefined}>
       {children(loaded.value)}
-      {/* Last, and stuck to the bottom of the screen: it comes and goes without moving what you read. */}
-      {loaded.outdated && !footer && (
-        <Outdated className="sticky bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 mx-3 mt-3" />
-      )}
+      {loaded.outdated && !footer && <Outdated className={AT_THE_BOTTOM} />}
     </div>
   );
 }

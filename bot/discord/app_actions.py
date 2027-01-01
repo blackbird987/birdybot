@@ -62,6 +62,7 @@ OWNER = AccessResult(allowed=True, is_owner=True)
 
 # How long the app is told how something ended that nothing else shows.
 OUTCOME_SECS = 15 * 60
+AWAY_SECS = 60     # a shorter outage is nothing to tell in the app
 # A restart is asked for and comes within seconds. When it does not come, the
 # button is back after this.
 _RESTART_SECS = 5 * 60
@@ -454,7 +455,8 @@ class AppActions:
         self._outcomes = {key: o for key, o in self._outcomes.items() if now - o.at < OUTCOME_SECS}
         return capture.Desk(deploying=deploy_flow.deploying(), busy=frozenset(self._busy),
                             outcomes=tuple(sorted(self._outcomes.values(), key=lambda o: -o.at)),
-                            deployed=deploy_flow.last_runs(), schedules=self._schedules_to_run())
+                            deployed=deploy_flow.last_runs(), schedules=self._schedules_to_run(),
+                            discord_away_since=reach.since() if reach.away_secs() >= AWAY_SECS else None)
 
     def _schedules_to_run(self) -> dict[str, bool]:
         """By id, and whether it runs already."""

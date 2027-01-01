@@ -957,6 +957,13 @@
             "$ref": "#/definitions/Outcome"
           },
           "description": "The last ones of a quarter of an hour, newest first."
+        },
+        "discord_away_since": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Since when Discord can't be reached, once that takes a minute. An older bot doesn't say."
         }
       },
       "required": [
@@ -1018,6 +1025,13 @@
             "$ref": "#/definitions/Outcome"
           },
           "description": "The last ones of a quarter of an hour, newest first."
+        },
+        "discord_away_since": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Since when Discord can't be reached, once that takes a minute. An older bot doesn't say."
         },
         "inbox": {
           "type": "number",
@@ -1423,6 +1437,13 @@
             "$ref": "#/definitions/Outcome"
           },
           "description": "The last ones of a quarter of an hour, newest first."
+        },
+        "discord_away_since": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Since when Discord can't be reached, once that takes a minute. An older bot doesn't say."
         },
         "repo": {
           "$ref": "#/definitions/RepoSummary"
@@ -2115,6 +2136,13 @@
             "null"
           ],
           "description": "When recording started, if this thread began before that. Null when the log has the whole thread."
+        },
+        "discord_away_since": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "As in `ActiveSessions`."
         },
         "live": {
           "anyOf": [

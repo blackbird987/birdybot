@@ -186,6 +186,7 @@ class Desk:
     deployed: Mapping[str, LastRun] = field(default_factory=dict)   # by repo
     # The owner's schedules that can be run now, and whether each does already.
     schedules: Mapping[str, bool] = field(default_factory=dict)
+    discord_away_since: float | None = None   # once it takes a minute
 
 
 @dataclass(frozen=True, slots=True)

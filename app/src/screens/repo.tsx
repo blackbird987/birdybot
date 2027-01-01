@@ -10,7 +10,7 @@ import { More, PagedRows } from "../components/more";
 import { Slide } from "../components/motion";
 import { NewSessionIn } from "../components/new-session";
 import { useOnItsWay, useStuck } from "../components/not-sent";
-import { Content, HomeLink, Message, useScroll, useTitle } from "../components/page";
+import { AT_THE_BOTTOM, Content, DiscordAway, HomeLink, Message, useScroll, useTitle } from "../components/page";
 import { Empty, Panel } from "../components/panel";
 import { ProjectDrawer } from "../components/project-about";
 import { ProjectMark } from "../components/project";
@@ -178,7 +178,13 @@ function Repo({ page: answer }: { page: RepoResponse }) {
 
 function SessionsTab({ loaded }: { loaded: Loaded<RepoResponse | null> }) {
   useScroll(loaded.state === "ready");
-  return <Content loaded={loaded}>{(page) => page && <Repo page={page} />}</Content>;
+  const now = loaded.state === "ready" && !loaded.outdated ? loaded.value : null;
+  return (
+    <>
+      <Content loaded={loaded}>{(page) => page && <Repo page={page} />}</Content>
+      <DiscordAway since={now?.discord_away_since} className={AT_THE_BOTTOM} />
+    </>
+  );
 }
 
 /** A project's page, with what was just sent from here. */

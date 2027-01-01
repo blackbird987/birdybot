@@ -18,6 +18,7 @@ import { HeldChoices, heldText } from "./held";
 import { Markdown } from "./markdown";
 import { useCheck } from "./not-sent";
 import { DropHere, FileRows, Previews, useAttached, useDropped, usePicker } from "./pictures";
+import { DiscordAway } from "./page";
 import { RemarkBar, RemarksRow, SentRemarks, useRemarking } from "./remarks";
 import { SessionSettings } from "./settings";
 import { statusOf, StatusIcon } from "./status";
@@ -295,6 +296,7 @@ export function Composer({ view, outdated, floating }: { view: ThreadView; outda
       busy={view.interrupt ?? null}
       suggested={view.suggested ?? null}
       latest={view.items.findLast((item) => item.type === "answer")?.id ?? null}
+      above={view.discord_away_since && !outdated ? <DiscordAway since={view.discord_away_since} /> : undefined}
       outdated={outdated}
       floating={floating}
       before={<SessionSettings view={view} />}
