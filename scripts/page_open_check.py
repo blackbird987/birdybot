@@ -226,8 +226,8 @@ async def try_closing(seat: Seat, server, token: str, t: dict[str, str]) -> None
     await after(seat, "after a reload", t["quiet"])
 
 
-async def try_stuck(seat: Seat, server, token: str, t: dict[str, str], label: str) -> None:
-    """A page that never stops: does the app still answer, and how soon?"""
+async def try_stuck(seat: Seat, server, token: str, t: dict[str, str], label: str) -> bool:
+    """A page that never stops: does the app still answer, and how soon? False leaves the tab unusable."""
     for page in ("never-stops", "never-starts"):
         await enter(seat, server, token, t[page])
         await opened(seat, loads=page == "never-stops")
@@ -237,15 +237,15 @@ async def try_stuck(seat: Seat, server, token: str, t: dict[str, str], label: st
             await seat.ask(WHERE, 5)
         except TimeoutError:
             print(f"  MEASURED  {label}, {page}: the app does not answer either", flush=True)
-            return
+            return False
         answers = time.monotonic() - began
-        # The loop has one core for itself, and a phone is slower than this. So at a sixth of the speed.
         await seat.tap_on(CLOSE)
         began = time.monotonic()
         closes = await seat.until(f"!{DIALOG}", 8)
         print(f"  MEASURED  {label}, {page}: the app answers in {answers * 1000:.0f} ms and closes in {(time.monotonic() - began) * 1000:.0f} ms", flush=True)
         check(closes, f"{label}, {page}: Close takes it away")
         await after(seat, f"{label}, {page}", t[page])
+    return True
 
 
 async def look(seat: Seat, server, token: str, t: dict[str, str], shots: Path) -> None:
@@ -297,7 +297,9 @@ async def one(browser: walls.Browser, built: Path, folder: Path, shots: Path | N
                 if browser.moves and not LOOKS:
                     for size in (PHONE, DESK):
                         await seat.size(*size)
-                        await try_stuck(seat, server, token, t, f"{label}, {size[0]} px")
+                        if not await try_stuck(seat, server, token, t, f"{label}, {size[0]} px"):
+                            check(loose, f"{label}: only with every site in one process may a page hold up the app")
+                            break
                 if shots and not loose and browser.id != "app":    # that one's window is never drawn
                     await look(seat, server, token, t, shots)
 

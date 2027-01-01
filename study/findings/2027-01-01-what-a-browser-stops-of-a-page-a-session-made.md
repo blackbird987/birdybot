@@ -26,8 +26,8 @@ Electron 45.8.2), Chromium 143.0.7499 and Firefox 162, framed, in a tab and in s
 **Chromium 156 with the header ends the process of a page that makes a WebRTC call from a
 `srcdoc` frame.** The app around it goes on. 159 doesn't.
 
-What a page can still do: send the app a message nobody listens to, and fill the history of
-the tab with its own steps. The app handles both.
+What a page can still do to the app around it is in
+`2027-01-01-what-a-page-a-session-made-can-do-to-the-app-around-it`.
 
 What this does not establish: anything about a real phone, Android's WebView or Safari,
 or about ways out that nobody thought of. A try that never got out with every wall gone has

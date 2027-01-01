@@ -1221,8 +1221,9 @@ it can't do anything.
 `python scripts/test_page_walls.py --list` asks real browsers: a page with 148 tries to get
 out, as it is built and with every wall taken away once. `python scripts/page_open_check.py`
 opens and closes pages in the built app in the same browsers, also one that fills the history
-and one that never stops. What came of both is in the finding
-`2027-01-01-what-a-browser-stops-of-a-page-a-session-made`.
+and one that never stops. What came of both is in the findings
+`2027-01-01-what-a-browser-stops-of-a-page-a-session-made` and the one next to it,
+`2027-01-01-what-a-page-a-session-made-can-do-to-the-app-around-it`.
 
 ## Https
 
@@ -1373,6 +1374,10 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 - **The browser's Back goes through the steps of a page first**, one for each link inside it that was
   tapped. A page that fills the history on purpose can use up all of them. Close and Escape
   always work, and so does Back in the Android app, which closes what is open.
+- **A page that never stops can take the app with it**, in a browser that runs both in one process.
+  Chrome on a computer and the desktop app keep them apart, and there Close works at once. With
+  that taken away the app froze too. Whether a phone keeps them apart was not measured. If it
+  doesn't, closing the app and opening it again is the way out, and the page stays away.
 - Escape inside a page goes to the page, and a page can keep the Tab key to itself. A tap on
   Close, Back or F6 gets out.
 - When a page does not load because the connection went, the frame shows the browser's own
