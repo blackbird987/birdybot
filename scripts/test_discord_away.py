@@ -4,6 +4,9 @@
     python scripts/test_discord_away.py            # everything
     python scripts/test_discord_away.py stand_in   # by part of a name
 
+Each test is a process with a stand-in and a bot of its own, a few at a time: nearly
+all of it is waiting, and one after another it takes more than five minutes.
+
 The first tests are about the stand-in itself (`scripts/_scripted_discord.py`):
 what it counts is only worth something when it acts as Discord does.
 """
@@ -773,29 +776,51 @@ async def also_since_when_and_who_goes_first() -> None:
         assert len(since) == 1 and "Ask one" in since[0], since
 
 
-HELPERS = ("until", "main", "up", "ready", "home", "says", "copied", "not_failed",
+HELPERS = ("until", "up", "ready", "home", "says", "copied", "not_failed",
            "thread_of", "no_debts", "an_hour")
 TESTS = [value for name, value in list(globals().items())
          if inspect.iscoroutinefunction(value) and name not in HELPERS]
 
 
+#: So many at a time, and the ones that take long first. Together at most 850 MB.
+AT_ONCE = 5
+LONG = (also_an_hour_away, also_a_close, by_itself_only_with_a_road_to_claude,
+        words_are_proven_by_the_time_it_listened, copies_survive_the_end_of_the_process)
+
+
+async def alone(test) -> int:  # noqa: ANN001
+    began = time.monotonic()
+    try:
+        await test()
+    except Exception:
+        print(f"FAIL  {test.__name__}", flush=True)
+        traceback.print_exc()
+        return 1
+    print(f"ok    {test.__name__} ({time.monotonic() - began:.1f} s)", flush=True)
+    return 0
+
+
 async def main() -> int:
-    wanted = sys.argv[1:]
-    failed = 0
-    for test in TESTS:
-        if wanted and not any(word in test.__name__ for word in wanted):
-            continue
-        began = time.monotonic()
-        try:
-            await test()
-        except Exception:
-            failed += 1
-            print(f"FAIL  {test.__name__}", flush=True)
-            traceback.print_exc()
-        else:
-            print(f"ok    {test.__name__} ({time.monotonic() - began:.1f} s)", flush=True)
-    print("FAILED" if failed else "all ok")
-    return 1 if failed else 0
+    if sys.argv[1:2] == ["--alone"]:
+        return await alone(next(t for t in TESTS if t.__name__ == sys.argv[2]))
+    chosen = [t for t in TESTS if not sys.argv[1:] or any(word in t.__name__ for word in sys.argv[1:])]
+    room = asyncio.Semaphore(AT_ONCE)
+
+    async def run(test) -> int:  # noqa: ANN001
+        async with room:
+            proc = await asyncio.create_subprocess_exec(
+                sys.executable, __file__, "--alone", test.__name__,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+            said = (await proc.communicate())[0].decode(errors="replace")
+        print(said, end="", flush=True)
+        if proc.returncode and "FAIL  " not in said:
+            print(f"FAIL  {test.__name__} ended with {proc.returncode}", flush=True)
+        return proc.returncode
+
+    ended = await asyncio.gather(*map(run, sorted(chosen, key=lambda t: t not in LONG)))
+    failed = sum(map(bool, ended))
+    print(f"FAILED: {failed}" if failed or not chosen else "all ok")
+    return 1 if failed or not chosen else 0
 
 
 if __name__ == "__main__":
