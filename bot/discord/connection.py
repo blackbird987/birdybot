@@ -61,6 +61,7 @@ async def _make_ready_again(bot: discord.Client) -> None:
     deaf, without the connector its session stays closed."""
     await discord.Client.close(bot)
     bot.clear()
+    bot.ws = None  # type: ignore[assignment]  # or it would resume a session it has forgotten
     bot.http.connector = discord.utils.MISSING
     await bot._async_setup_hook()
 

@@ -75,6 +75,7 @@ class Discord:
         self.guild_away = False
         self.take_and_break = 0         # so many sends are kept, but the line breaks
         self.slow_secs = 3.0
+        self.next: list[tuple[int, dict]] = []  # an answer for each of the next calls to the API
         self.messages: dict[str, list[dict]] = {}
         self.nonces: dict[tuple[str, str], dict] = {}
         self.sent: list[dict] = []      # what the bot posted, in the order it came
@@ -314,6 +315,11 @@ class Discord:
     # REST
 
     async def _trouble(self, request: web.Request) -> web.StreamResponse | None:
+        if self.next and request.headers.get("User-Agent", "").startswith("DiscordBot"):
+            status, body = self.next.pop(0)
+            answer = _json(body, status=status)
+            answer.headers["Via"] = "1.1 scripted"     # without it a 429 counts as Cloudflare's
+            return answer
         if self.mode in ("503", "500"):
             return _json({"message": "scripted"}, status=int(self.mode))
         if self.mode == "slow":
