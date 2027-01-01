@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 import discord
 
-from bot.engine import commands, pending, steering
+from bot.engine import commands, owner_words, pending, steering
 from bot.engine.cmd_state import _get_channel_lock
 from bot.engine.directives import choices as choices_mod
 from bot.platform.base import RequestContext
@@ -139,6 +139,8 @@ def log_said(ctx: RequestContext, said: Said, *, ref: bool = False) -> None:
             data["test_webhook"] = True
         record_inbound(ctx, said.words,
                        actor=person(ctx.is_owner), message_id=said.message_id, data=data)
+        if said.message_id:
+            owner_words.note_logged(str(ctx.channel_id), str(said.message_id))
     except Exception:
         event_log.warn("inbound", "could not record a message", exc_info=True)
 

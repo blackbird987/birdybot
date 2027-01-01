@@ -51,7 +51,7 @@ from pathlib import Path
 
 from bot import config
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType
-from bot.engine import owner_marks
+from bot.engine import owner_marks, owner_words
 from bot.platform.base import ButtonSpec, CardSpec
 from bot.platform.redact import redact_secrets
 from bot.textutil import mask_tilde_bodies, parse_iso_utc
@@ -282,6 +282,8 @@ class Facts:
     repo: str = ""
     asked: str = ""                 # fallback ask, from the owner's own words
     owner_messages: list[str] = field(default_factory=list)
+    # Said under them when the list may lack some.
+    owner_note: str = ""
     version: str | None = None      # from the release commit's subject, never the model
     commit: str | None = None       # short hash of the newest commit
     subject: str = ""               # that commit's subject, version prefix removed
@@ -498,10 +500,11 @@ async def gather_facts(
     except Exception:
         log.warning("End card: facts for %s were partly unreadable", final.id, exc_info=True)
     try:
-        msgs = await ctx.messenger.owner_messages(ctx.channel_id)
+        found = await owner_words.read_some(ctx.messenger, ctx.channel_id)
     except Exception:
-        msgs = None
-    if msgs:
+        found = None
+    if found and (msgs := found.messages):
+        facts.owner_note = "" if found.complete else owner_words.INCOMPLETE
         facts.owner_messages = pick_owner_messages(msgs)
         first = next((m for m in msgs if not _approval_only(m)), None)
         if first:
@@ -550,6 +553,8 @@ def facts_text(facts: Facts) -> str:
     if facts.owner_messages:
         lines.append("- What the user typed in this thread, oldest first:")
         lines.extend(f"  {i}. {m}" for i, m in enumerate(facts.owner_messages, 1))
+        if facts.owner_note:
+            lines.append(f"  ({facts.owner_note})")
     return "\n".join(lines)
 
 

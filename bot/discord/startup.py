@@ -12,12 +12,15 @@ import logging
 
 from bot import config, way_back
 from bot.discord import channels
+from bot.engine import owner_words
 
 log = logging.getLogger(__name__)
 
 
 # A start that Discord or the network got in the way of is tried again after this.
 _READY_RETRY_SECS = 30
+_BEAT_SECS = 5.0
+_BEAT_POLL_SECS = 0.05
 
 
 class StartupMixin:
@@ -45,11 +48,28 @@ class StartupMixin:
             log.warning("Usage limit notifier disabled: DISCORD_USER_ID not set in .env")
             self._notifier_warning_logged = True
 
+    async def _gateway_answers(self) -> bool:
+        """One heartbeat there and back. A line that broke a moment ago still looks
+        open, and what was typed before the answer has come in with it."""
+        beat = self.ws._keep_alive
+        before = beat._last_ack
+        await self.ws.send_heartbeat(beat.beat())
+        for _ in range(int(_BEAT_SECS / _BEAT_POLL_SECS)):
+            await asyncio.sleep(_BEAT_POLL_SECS)
+            if beat._last_ack != before:
+                return True
+        return False
+
+    async def on_resumed(self) -> None:
+        owner_words.note_resumed()
+
     async def on_connect(self) -> None:
+        owner_words.note_new_session()
         if not self._ready_event.is_set():
             way_back.outside("")
 
     async def on_disconnect(self) -> None:
+        owner_words.note_lost()
         if not self._ready_event.is_set():
             way_back.outside("no connection to Discord")
 
@@ -61,7 +81,9 @@ class StartupMixin:
         """
         while True:
             try:
-                return await self._get_ready()
+                await self._get_ready()
+                owner_words.note_listening(self._gateway_answers)
+                return
             except Exception as exc:
                 if self._ready_event.is_set() or not way_back.active():
                     raise

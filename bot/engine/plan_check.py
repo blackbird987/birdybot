@@ -28,7 +28,7 @@ from datetime import datetime, timezone
 
 from bot import config
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType
-from bot.engine import cut_off, judge, prior_art
+from bot.engine import cut_off, judge, owner_words, prior_art
 from bot.engine.chain_git import _resolve_chain_repo_path
 from bot.engine.cmd_state import interrupted
 from bot.engine.step_parse import (
@@ -78,7 +78,8 @@ class CheckOutcome:
 
 # --- The input ---
 
-def build_input(owner_messages: list[str] | None, goal: str, plan: str, history: str) -> str:
+def build_input(owner_messages: list[str] | None, goal: str, plan: str, history: str,
+                note: str = "") -> str:
     """The whole of what the reviewer is told. Whatever is missing is stated."""
     kept, dropped = judge._cap_owner_messages(owner_messages or [])
     if not kept:
@@ -90,6 +91,8 @@ def build_input(owner_messages: list[str] | None, goal: str, plan: str, history:
         owner_text = "\n\n".join(f"[{i}] {m}" for i, m in enumerate(kept, 1))
         if dropped:
             owner_text += f"\n\n({dropped} of {len(kept) + dropped} left out for size, from the middle.)"
+        if note:
+            owner_text += f"\n\n({note})"
     return "\n\n".join([
         "=== THE OWNER'S MESSAGES, VERBATIM, OLDEST FIRST ===",
         owner_text,
@@ -251,10 +254,11 @@ async def _check(
         if repo_path:
             history = await asyncio.to_thread(prior_art.collect, repo_path, plan)
 
-    owner = await ctx.messenger.owner_messages(ctx.channel_id)
+    owner = await owner_words.read_some(ctx.messenger, ctx.channel_id)
     review = await spawn_from(ctx, source.id, SpawnConfig(
         instance_type=InstanceType.QUERY,
-        prompt=build_input(owner, judge.repo_goal(source.repo_path), plan, history),
+        prompt=build_input(owner.messages if owner else None, judge.repo_goal(source.repo_path), plan, history,
+                           note="" if owner is None or owner.complete else owner_words.INCOMPLETE),
         mode="explore",
         origin=InstanceOrigin.PLAN_CHECK,
         status_text="Checking the plan...",

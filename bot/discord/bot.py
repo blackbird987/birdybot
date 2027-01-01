@@ -55,6 +55,7 @@ from bot.discord import secret_door
 from bot.engine import commands
 from bot.engine import notices
 from bot.engine import owner_marks
+from bot.engine import owner_words
 from bot.engine import quiet as quiet_mod
 from bot.engine import recap
 from bot.platform.base import RequestContext, delete_after
@@ -677,6 +678,10 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
             if _listed_test_webhook and self._in_scope(message.guild, message.channel):
                 await self._report_unarmed_test_webhook(message)
             return
+
+        if not message.author.bot:
+            # Before anything below can return without an event for it.
+            owner_words.note_heard(str(message.channel.id), str(message.id))
 
         if not self._in_scope(message.guild, message.channel):
             return

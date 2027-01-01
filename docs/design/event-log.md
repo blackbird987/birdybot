@@ -42,9 +42,9 @@ Why a log of its own and not a mirror of what goes to Discord:
    Triggers make the table refuse UPDATE and DELETE, so a mistake here stays.
    The one exception is the purge, by hand and with the bot stopped.
 5. **Text from the other machine is marked untrusted** (`data.untrusted`), and
-   nothing feeds the log into a prompt. The app labels such text on the screen.
-   The first reader that puts it in a prompt has to deal with that flag and with
-   rule 4 first (`peer-link.md`).
+   the app labels it on the screen. One reader puts words from the log in a prompt:
+   `bot/engine/owner_words.py` (`discord-away.md`). It leaves out everything with that
+   flag and everything a guest said, and takes as the owner's only what rule 4 lets in.
 6. **One answer is one event.** Code that cuts a text into messages logs the
    whole text once and sends the pieces inside `covered()`.
 
@@ -112,6 +112,11 @@ that do not block the writer, and full-text search within reach for phase 2.
   of the conversation.
 - `gap`: `dropped` events are missing here (full queue, or a row that could not
   be prepared).
+- `listening`: `on_message` takes what is typed in Discord from here on, in a gateway
+  session that does not go on from an earlier one. Like `gap` it stands in no thread: an
+  older version takes any unknown kind in a thread for news. What was typed before the
+  newest one may be missing, so the log proves nothing about a thread from before it
+  (`discord-away.md`).
 - `removed`: the purge took the text out of `count` events. `events` has their
   ids (left out above 100), `secret` the name the key is stored under. The
   emptied events keep their id, time, kind and message id and carry

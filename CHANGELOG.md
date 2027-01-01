@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- **The bot knows what you said without asking Discord.** The merge check, the plan check and the end card read your words from the bot's own record when it can prove that it has all of them, and else from Discord as before. With neither, the merge check holds. Words typed in Discord while the bot was off are never missed: a thread that spans a restart is read from Discord.
+
 ## v0.102.82, Pages a session makes (2027-01-01)
 
 ### Added

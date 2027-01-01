@@ -46,8 +46,10 @@ compare against `data/missed.jsonl`, which is what the marker is for.
 
 **No author text in its input.** `judge.build_input` takes the owner's messages,
 the repo goal, the diff and the verify block, and has no parameter for anything
-else. The owner's messages come from Discord's thread history, not from the
-session's user turns, because those hold injected plans the author wrote.
+else. The owner's messages come from `owner_words.read`: the event log when it can
+prove it has all of them, else Discord's thread history, never a mix, and None when
+neither can tell (`discord-away.md`). Not from the session's user turns, because those
+hold injected plans the author wrote.
 `verify_output_of` keeps the last ```verify block and drops the prose around it.
 `_commit_diffs` leaves commit messages out. The system prompt is returned before
 Recent Sessions, siblings and pinned context are added (`_build_system_prompt`).
