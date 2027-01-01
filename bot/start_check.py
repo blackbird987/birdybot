@@ -148,7 +148,6 @@ async def _build() -> dict:
         lobby_channel_id=config.DISCORD_LOBBY_CHANNEL_ID,
         category_id=config.DISCORD_CATEGORY_ID, category_name=config.DISCORD_CATEGORY_NAME,
         discord_user_id=config.DISCORD_USER_ID)
-    bot._forums.load_forum_map()
     return counts(store, bot)
 
 

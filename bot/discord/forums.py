@@ -332,6 +332,7 @@ class ForumManager:
 
         self._forum_projects: dict[str, ForumProject] = {}
         self._forum_lock = asyncio.Lock()
+        self._gone_forum_ids: frozenset[str] = frozenset()   # found by the last reconcile
         self._thread_lock = asyncio.Lock()
         # In-memory set of user forum control room thread IDs (O(1) skip check)
         self._user_control_thread_ids: set[str] = set()
@@ -1002,14 +1003,18 @@ class ForumManager:
         guild = self._client.get_guild(self._guild_id)
         if not guild or not self._category_id:
             return
+        if getattr(guild, "unavailable", False) is True:
+            log.warning("The server is not available, so its forums are not looked at")
+            return
         category = guild.get_channel(self._category_id)
         if not category or not isinstance(category, discord.CategoryChannel):
             return
 
-        valid_projects = self._validated_projects(guild, category)
-        # Publish reconciled mapping under lock so concurrent get_or_create
-        # callers don't see a half-replaced dict.
+        self._gone_forum_ids = await self._find_gone_forums(guild)
+        # Made and published under the lock, without an await between: the app can
+        # have added or changed a project since the map was loaded.
         async with self._forum_lock:
+            valid_projects = self._validated_projects(guild, category)
             if valid_projects != self._forum_projects:
                 self._forum_projects = valid_projects
                 self.save_forum_map()
@@ -1020,6 +1025,29 @@ class ForumManager:
         await self._migrate_archive_channels(guild)
         await self._ensure_user_posts()
 
+    async def _find_gone_forums(self, guild: discord.Guild) -> frozenset[str]:
+        """Mapped forums that Discord itself says do not exist.
+
+        One that is missing from the cache proves nothing, and dropping a project
+        takes its conversations out of every list.
+        """
+        gone = set()
+        for proj in list(self._forum_projects.values()):
+            fid = proj.forum_channel_id
+            if not fid or isinstance(guild.get_channel(int(fid)), discord.ForumChannel):
+                continue
+            try:
+                found = await self._client.fetch_channel(int(fid))
+            except discord.NotFound:
+                gone.add(fid)
+            except Exception as exc:
+                log.warning("Forum %s could not be looked up (%s), so it stays",
+                            fid, type(exc).__name__)
+            else:
+                if not isinstance(found, discord.ForumChannel):
+                    gone.add(fid)
+        return frozenset(gone)
+
     def _validated_projects(
         self, guild: discord.Guild, category: discord.CategoryChannel,
     ) -> dict[str, ForumProject]:
@@ -1027,11 +1055,7 @@ class ForumManager:
         found in the category (personal forums excepted)."""
         valid_projects: dict[str, ForumProject] = {}
         for repo_name, proj in self._forum_projects.items():
-            if not proj.forum_channel_id:
-                valid_projects[repo_name] = proj
-                continue
-            forum = guild.get_channel(int(proj.forum_channel_id))
-            if forum and isinstance(forum, discord.ForumChannel):
+            if proj.forum_channel_id not in self._gone_forum_ids:
                 valid_projects[repo_name] = proj
             else:
                 log.info("Removed stale forum mapping for repo %s (forum %s gone)", repo_name, proj.forum_channel_id)

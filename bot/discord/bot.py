@@ -29,7 +29,7 @@ import discord
 from discord import app_commands
 
 from bot import config
-from bot.discord import channels
+from bot.discord import channels, connection, reach
 from bot.discord.access import AccessResult, load_access_config, check_user_access, has_any_access, get_most_restrictive_ceiling, get_most_restrictive_bash
 from bot.discord.adapter import DiscordMessenger
 from bot import auto_update, way_back
@@ -177,6 +177,8 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
         self._ready_event = asyncio.Event()
         # An error of this version keeps it from getting ready (bot/way_back.py).
         self._start_failed = asyncio.Event()
+        # Between two tries to connect, when this client is closed but not gone.
+        self._trying = False
 
         self.tree = SecretDoorTree(self)
         self._messenger: RecordingMessenger | None = None
@@ -189,6 +191,8 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
             category_id=category_id,
             discord_user_id=discord_user_id,
         )
+        # Once, and here: from now on the app can change it, with or without Discord.
+        self._forums.load_forum_map()
 
         self._name_editing: set[str] = set()  # thread IDs with a name edit in-flight
         # Every redraw of The Ark and the Control Rooms goes through this:
@@ -526,12 +530,12 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
 
     # --- Bot lifecycle ---
 
+    async def start(self, token: str, *, reconnect: bool = True) -> None:
+        """Connect, and go on trying while Discord is away (connection.py)."""
+        await connection.run(self, token)
+
     async def setup_hook(self) -> None:
-        """Called when the bot is ready. Sync commands to guild."""
-        guild = discord.Object(id=self._guild_id)
-        self.tree.copy_global_to(guild=guild)
-        await self.tree.sync(guild=guild)
-        log.info("Synced slash commands to guild %s", self._guild_id)
+        """Called at every login. The commands are synced later, once per process."""
         # Until on_connect. discord.py keeps trying by itself and raises nothing.
         way_back.outside("no connection to Discord")
 
@@ -659,7 +663,13 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
             self._periodic_refresh_task.cancel()
         if self._monitor_service:
             self._monitor_service.stop()
+        # Or it would make the client ready again that is closed here.
+        starting = getattr(self, "_start_task", None)
+        if starting is not None and (self._trying or not reach.there()):
+            starting.cancel()
+            await asyncio.gather(starting, return_exceptions=True)
         await super().close()
+        reach.stop()
 
     # --- Message handling ---
 

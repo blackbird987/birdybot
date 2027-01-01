@@ -981,9 +981,13 @@ async def _finish_hold(bot: ClaudeBot, hold: Hold) -> None:
         log.exception("A held message failed to route")
 
 
-async def notify_leftover_holds(bot: ClaudeBot) -> None:
-    """Tell the owner about holds a previous process died with. Text was memory only."""
-    markers = await asyncio.to_thread(vault.take_hold_markers)
+async def notify_leftover_holds(bot: ClaudeBot, markers: list[dict] | None = None) -> None:
+    """Tell the owner about holds a previous process died with. Text was memory only.
+
+    *markers* when the start took them already, before this process could hold anything.
+    """
+    if markers is None:
+        markers = await asyncio.to_thread(vault.take_hold_markers)
     for marker in markers:
         text = (
             "The bot restarted while holding a message from the app, so it was "
