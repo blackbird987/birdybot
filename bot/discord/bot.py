@@ -991,7 +991,7 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
         from bot.engine.usage import warmup as _usage_warmup
         await _usage_warmup()
         await self._refresh_dashboard(now=True)
-        await self._cleanup_lobby()
+        await self._cleanup_lobby_when_there()
 
     async def _generate_smart_title(
         self, thread: discord.Thread, prompt: str, summary: str = "",
@@ -1129,6 +1129,8 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
             unpinned = await dashboard_mod.unpin_stale_dashboards(
                 pins, live_id, getattr(getattr(self, "user", None), "id", None),
             )
+        except reach.DiscordAway:
+            raise
         except Exception:
             unpinned = 0
             log.warning("Stale dashboard unpin failed", exc_info=True)
@@ -1143,6 +1145,8 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
                 log.info("Lobby cleanup: re-pinned the live dashboard %s", live_id)
             except discord.NotFound:
                 pass  # gone; the next refresh posts and pins a new one
+            except reach.DiscordAway:
+                raise
             except Exception:
                 log.warning("Could not pin the live dashboard %s", live_id, exc_info=True)
         card_id = auto_update.current_card_custom_id(self._store)
@@ -1161,6 +1165,8 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
                 limit=100, check=lambda m: not _keep(m),
             )
             deleted += len(purged)
+        except reach.DiscordAway:
+            raise
         except Exception:
             log.warning("Lobby purge failed", exc_info=True)
 
@@ -1176,8 +1182,12 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
                         if batch >= 5:
                             await asyncio.sleep(1)
                             batch = 0
+                    except reach.DiscordAway:
+                        raise
                     except Exception:
                         pass
+        except reach.DiscordAway:
+            raise
         except Exception:
             log.warning("Lobby old-message cleanup failed", exc_info=True)
 

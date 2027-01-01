@@ -19,6 +19,7 @@ from bot import config
 from bot.claude.auth_health import split_accounts
 from bot.claude.types import InstanceStatus
 from bot.discord.access import load_access_config
+from bot.discord.reach import DiscordAway
 
 if TYPE_CHECKING:
     from bot.discord.forums import ForumManager, ForumProject
@@ -430,11 +431,16 @@ async def edit_or_recreate_dashboard(
 
     try:
         msg = await lobby.send(embed=embed, view=view)
+    except DiscordAway as e:
+        log.warning("Could not post the dashboard, the next refresh retries: %s", e)
+        return False
     except Exception:
         log.warning("Could not post the dashboard, the next refresh retries", exc_info=True)
         return False
     try:
         await msg.pin()
+    except DiscordAway as e:
+        log.warning("Could not pin the new dashboard %s: %s", msg.id, e)
     except Exception:
         log.warning("Could not pin the new dashboard %s", msg.id, exc_info=True)
     # Re-fetch state after the awaits so a concurrent write is not clobbered
@@ -490,6 +496,8 @@ async def unpin_stale_dashboards(
             removed += 1
         except discord.NotFound:
             continue
+        except DiscordAway:
+            raise
         except Exception:
             log.warning("Could not unpin stale dashboard %s", m.id, exc_info=True)
             continue

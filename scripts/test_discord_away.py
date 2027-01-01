@@ -33,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _bootstrap  # noqa: E402,F401
 import aiohttp  # noqa: E402
 from _scripted_discord import (  # noqa: E402
-    A, B, C, FORUM, GUILD, LOBBY, OWNER, TOKEN, Discord, Machine, until)
+    A, B, BOT, C, FORUM, GUILD, LOBBY, OWNER, TOKEN, Discord, Machine, until)
 from test_app_inbox import UNSURE  # noqa: E402
 from test_cut_off_chains import VERIFY, after, plan, upto  # noqa: E402
 
@@ -774,6 +774,26 @@ async def also_since_when_and_who_goes_first() -> None:
         await copied(server, A, "Ask one", "Number one", "Ask two", "Number two", "Ask live", "The live one")
         since = [s for s in seen(server, A) if "this is from <t:" in s]
         assert len(since) == 1 and "Ask one" in since[0], since
+
+
+async def also_gone_right_after_the_start() -> None:
+    """Discord goes while The Ark is being tidied: no error, and it is tidied when Discord is back."""
+    async with machine(seams={**QUICK, "bot.discord.startup._READY_RETRY_SECS": 0.5}) as (server, bot):
+        await up(bot)
+        await server.away()
+        server._message(LOBBY, BOT, {"content": "A leftover of before the start"})
+        await bot.inside("""
+import asyncio
+state = bot._store.get_platform_state("discord")
+state.pop("dashboard_message_id", None)
+bot._store.set_platform_state("discord", state)
+bot._tidying = asyncio.create_task(bot._warmup_then_refresh_lobby())
+""")
+        assert await until(lambda: "Could not post the dashboard" in bot.log_text(), 20), bot.log_text()[-3000:]
+        await server.back()
+        assert await until(lambda: bot.inside("return bot._tidying.done()"), 30), bot.log_text()[-3000:]
+        assert not any("leftover" in text for text in seen(server, LOBBY)), seen(server, LOBBY)
+        assert not faults(bot), faults(bot)
 
 
 HELPERS = ("until", "up", "ready", "home", "says", "copied", "not_failed",

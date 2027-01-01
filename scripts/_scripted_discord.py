@@ -468,6 +468,10 @@ class Discord:
                 return say([])
             case ["messages", "pins", _] | ["pins", _] | ["thread-members", *_] | ["typing"]:
                 return web.Response(status=204) if method != "GET" else say([])
+            case ["messages", "bulk-delete"]:
+                body, _files = await self._body(request)
+                self.messages[cid] = [m for m in self.messages.get(cid, []) if m["id"] not in body["messages"]]
+                return web.Response(status=204)
             case ["messages", mid, *more]:
                 found = next((m for m in self.messages.get(cid, []) if m["id"] == mid), None)
                 if found is None:

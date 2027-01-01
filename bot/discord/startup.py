@@ -293,6 +293,17 @@ class StartupMixin:
                 log.info("Synced slash commands to guild %s", self._guild_id)
                 return
 
+    async def _cleanup_lobby_when_there(self) -> None:
+        """Tidy The Ark, again from the top when Discord goes away halfway."""
+        while True:
+            await reach.wait_there()
+            try:
+                await self._cleanup_lobby()
+                return
+            except reach.DiscordAway:
+                log.info("Lobby cleanup: Discord went away, again when it is back")
+                await asyncio.sleep(_READY_RETRY_SECS)
+
     async def _follow_pinned_threads(self) -> None:
         try:
             await self._forums._auto_follow_pinned()
