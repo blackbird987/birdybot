@@ -162,6 +162,7 @@ because Discord has the message itself: they come in through `also=`.
 | `monitor_down` | `MonitorService._refresh_one` | wrong | state | always | its next good look, or the monitor goes |
 | `monitor_level` | the same, attention went up | wrong | state | always | attention goes down, or the monitor goes |
 | `not_delivered` | `orchestrator._notify_ark_undelivered` | wrong | event | always |  |
+| `hold_dropped` | `secret_door.keep_unasked_holds`, for a question that Discord never got | wrong | event | always |  |
 | `out_of_memory` | `post_oom_notice` | wrong | event | always |  |
 | `log_finding` | `log_triage._post_finding`, from medium up | wrong | event | always |  |
 | `key_seen` | `secret_scan`, for a run without a thread | wrong | event | always |  |

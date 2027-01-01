@@ -30,7 +30,7 @@ from bot.claude import memory as claude_memory
 from bot.claude.runner import ClaudeRunner
 from bot.claude import sandbox
 from bot.claude.types import InstanceStatus
-from bot.discord import by_itself, late_copies, reach
+from bot.discord import by_itself, late_copies, reach, secret_door
 from bot.engine import commands as engine_commands
 from bot.engine import cut_off, notices, secret_scan, usage_brake
 from bot.platform.base import NotificationService
@@ -648,6 +648,7 @@ async def run() -> int | None:
             # Before anything can be held in this process, or it would take that
             # marker for one the last process left.
             discord_bot._leftover_holds = await asyncio.to_thread(vault.take_hold_markers)
+            secret_door.keep_unasked_holds(store, discord_bot._leftover_holds)
             discord_bot.start_local()
             platform_tasks.append(("discord", discord_bot))
         except Exception:

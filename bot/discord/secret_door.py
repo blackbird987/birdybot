@@ -22,7 +22,7 @@ import secrets
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Sequence
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Literal, Sequence
 
 import discord
 
@@ -43,8 +43,9 @@ from bot.discord.attachments import (
     Unreadable,
     read_body,
 )
+from bot.engine import notices
 from bot.platform.base import ButtonSpec
-from bot.platform.recording import send_line
+from bot.platform.recording import Owed, is_away, only_now, send_line
 from bot.secret_detect import ASK, BURN, REMOVED, SURE, Finding
 from bot.textfile import text_of
 
@@ -808,7 +809,8 @@ async def _open_hold(
 ) -> bool:
     """Hold a message and ask about it. False when the question could not be
     posted: nothing is on hold or sent then, and whoever sent a message in Discord
-    is told (not for an edit or a modal)."""
+    is told (not for an edit or a modal). The app asks by itself (``app_question``),
+    so a message from there is held while Discord is away too."""
     hold_id = secrets.token_urlsafe(9).replace("-", "x").replace("_", "y")
     hold = Hold(
         hold_id=hold_id, message=message, access=access, channel_id=channel_id,
@@ -834,28 +836,36 @@ async def _open_hold(
                 prompt, view=_buttons_to_view(rows), ephemeral=True, wait=True,
             )
         else:
-            hold.hold_msg_id = await bot.messenger.send_text(channel_id, prompt, buttons=rows)
-            if not hold.hold_msg_id:  # the channel could not be resolved
+            # A question that comes hours later asks nothing any more.
+            with only_now():
+                hold.hold_msg_id = await bot.messenger.send_text(channel_id, prompt, buttons=rows)
+            if not hold.hold_msg_id and not (from_app and isinstance(hold.hold_msg_id, Owed)):  # no such channel
                 raise RuntimeError("the messenger returned no message id")
-    except Exception:
-        log.warning("Could not post a hold in %s; dropping it", channel_id, exc_info=True)
-        _holds.pop(hold_id, None)
-        if message is not None:
-            _held_message_ids.discard(message.id)
-            if route:
-                await _tell_unasked(message, "voice note" if voice else "message")
-        return False
+    except Exception as exc:
+        if not (from_app and is_away(exc)):
+            return await _not_asked(hold, "voice note" if voice else "message")
     # A hold answered while the post was returning has nothing left to mark or time.
     if hold_id not in _holds:
         return True
-    if hold.hold_msg_id:
+    if hold.ephemeral_msg is None:
         try:
             await asyncio.to_thread(
-                vault.add_hold_marker, channel_id, hold.hold_msg_id, from_app=from_app)
+                vault.add_hold_marker, channel_id, hold.hold_msg_id or "", from_app=from_app,
+                hold="" if hold.hold_msg_id else hold_id)
         except vault.VaultUnavailable:
             log.warning("Hold marker not written: the vault file is unreadable")
     hold.timeout_task = _spawn(_expire_later(bot, hold_id))
     return True
+
+
+async def _not_asked(hold: Hold, what: str) -> Literal[False]:
+    log.warning("Could not post a hold in %s; dropping it", hold.channel_id, exc_info=True)
+    _holds.pop(hold.hold_id, None)
+    if hold.message is not None:
+        _held_message_ids.discard(hold.message.id)
+        if hold.route:
+            await _tell_unasked(hold.message, what)
+    return False
 
 
 async def _tell_unasked(message: discord.Message, what: str) -> None:
@@ -873,11 +883,21 @@ async def _tell_unasked(message: discord.Message, what: str) -> None:
 async def _close_hold(hold: Hold) -> None:
     if hold.message is not None:
         _held_message_ids.discard(hold.message.id)
-    if hold.hold_msg_id:
+    if hold.ephemeral_msg is None:
         try:
-            await asyncio.to_thread(vault.remove_hold_marker, hold.hold_msg_id)
+            await asyncio.to_thread(
+                vault.remove_hold_marker, hold.hold_msg_id or "", hold="" if hold.hold_msg_id else hold.hold_id)
         except OSError:
             log.warning("Could not clear a hold marker", exc_info=True)
+
+
+async def _settle_question(bot: ClaudeBot, hold: Hold, text: str, rows: list[list[ButtonSpec]] | None = None) -> None:
+    """What became of it, in the place of the question. One that Discord never got
+    leaves nothing to change, so then it is a message of its own."""
+    if hold.hold_msg_id:
+        await bot.messenger.edit_text(hold.channel_id, hold.hold_msg_id, text, buttons=rows)
+    else:
+        await bot.messenger.send_text(hold.channel_id, text, buttons=rows or None)
 
 
 async def _expire_later(bot: ClaudeBot, hold_id: str) -> None:
@@ -910,7 +930,7 @@ async def expire_hold(bot: ClaudeBot, hold_id: str) -> None:
         if hold.ephemeral_msg is not None:
             await hold.ephemeral_msg.edit(content=text, view=None)
         else:
-            await bot.messenger.edit_text(hold.channel_id, hold.hold_msg_id, text)
+            await _settle_question(bot, hold, text)
     except Exception:
         log.warning("Could not settle an expired hold", exc_info=True)
 
@@ -981,6 +1001,16 @@ async def _finish_hold(bot: ClaudeBot, hold: Hold) -> None:
         log.exception("A held message failed to route")
 
 
+def keep_unasked_holds(store: Any, markers: list[dict]) -> None:
+    """The same for those that Discord never heard of: there is no message to change,
+    so the owner reads it in the app, whether Discord is there or not."""
+    for marker in markers:
+        if not marker.get("hold_msg_id"):
+            notices.keep(store, "hold_dropped", str(marker.get("channel_id") or ""),
+                         "The bot restarted while it held a message from the app, so the session did not get it.",
+                         thread_id=str(marker.get("channel_id") or "") or None)
+
+
 async def notify_leftover_holds(bot: ClaudeBot, markers: list[dict] | None = None) -> None:
     """Tell the owner about holds a previous process died with. Text was memory only.
 
@@ -989,6 +1019,8 @@ async def notify_leftover_holds(bot: ClaudeBot, markers: list[dict] | None = Non
     if markers is None:
         markers = await asyncio.to_thread(vault.take_hold_markers)
     for marker in markers:
+        if not marker.get("hold_msg_id"):
+            continue    # told at the start (keep_unasked_holds)
         text = (
             "The bot restarted while holding a message from the app, so it was "
             "dropped. Send it again from the app."
@@ -1228,7 +1260,8 @@ async def answer_from_app(bot: ClaudeBot, hold_id: str, choice: HoldChoice) -> b
         return False
     text, rows = await resolve_hold(bot, hold_id, _CHOICES[choice][1])
     try:
-        await bot.messenger.edit_text(hold.channel_id, hold.hold_msg_id, text, buttons=rows)
+        if hold.hold_msg_id or choice != "not_secret":
+            await _settle_question(bot, hold, text, rows)
     except Exception:
         log.warning("Could not settle the message of a hold", exc_info=True)
     if hold.goes_on:
