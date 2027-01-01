@@ -603,9 +603,13 @@ async def run() -> int | None:
                 log.exception("Could not post what the start left to say")
 
     # Signal handling
+    loop = asyncio.get_running_loop()
+
     def signal_handler(sig, frame):
         log.info("Received signal %s, shutting down...", sig)
-        stop_event.set()
+        # Wakes the loop too: a bare set() is only seen at the next thing that happens,
+        # and without Discord that can take seconds.
+        loop.call_soon_threadsafe(stop_event.set)
 
     signal.signal(signal.SIGINT, signal_handler)
     signal.signal(signal.SIGTERM, signal_handler)

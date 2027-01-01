@@ -179,6 +179,7 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
         self._start_failed = asyncio.Event()
         # Between two tries to connect, when this client is closed but not gone.
         self._trying = False
+        self._closing_down = False
 
         self.tree = SecretDoorTree(self)
         self._messenger: RecordingMessenger | None = None
@@ -664,6 +665,7 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
         if self._monitor_service:
             self._monitor_service.stop()
         # Or it would make the client ready again that is closed here.
+        self._closing_down = True
         starting = getattr(self, "_start_task", None)
         if starting is not None and (self._trying or not reach.there()):
             starting.cancel()

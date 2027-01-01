@@ -79,6 +79,8 @@ async def run(bot: discord.Client, token: str) -> None:
             await bot.connect(reconnect=True)
             return
         except Exception as exc:
+            if getattr(bot, "_closing_down", False):
+                return
             if not is_outside(exc):
                 raise
             # Before anything else: a closed client counts as gone for good.

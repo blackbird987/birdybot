@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import inspect
+import json
 import signal
 import sys
 import tempfile
@@ -270,8 +271,120 @@ bot._store.save(wait=True)
         await look(said, False, "the log is back")
 
 
+# --- Coming up first ------------------------------------------------------------
+
+async def home(bot: Machine) -> dict | None:
+    status, got = await bot.ask("/api/v1/home")
+    return got if status == 200 else None
+
+
+async def says(bot: Machine, thread: str, text: str) -> bool:
+    """Whether the app shows this text in the conversation."""
+    status, got = await bot.ask(f"/api/v1/threads/{thread}")
+    return status == 200 and text in json.dumps(got, ensure_ascii=False)
+
+
+def faults(bot: Machine) -> list[str]:
+    """What the process logged as a traceback, by its last line."""
+    found, inside = [], False
+    for line in bot.log_text().splitlines():
+        if line.startswith("Traceback"):
+            inside = True
+        elif inside and line and not line.startswith((" ", "+")):
+            found.append(line)
+            inside = False
+    return found
+
+
+async def boot_while_it_is_away() -> None:
+    """The app is there at once, and Discord is found by itself when it is back."""
+    async with machine() as (server, bot):
+        await server.away()
+        bot.start()
+        there = await until(lambda: home(bot), 20)
+        took = time.monotonic() - bot.started
+        assert there, "the app's server never answered"
+        assert took < 10, f"the app was there after {took:.1f} s only"
+        listed = {t["id"] for p in there["projects"] for t in p.get("threads", [])} \
+            if there.get("projects") and "threads" in there["projects"][0] else None
+        assert listed is None or {A, B} <= listed, listed
+        status, _ = await bot.ask(f"/api/v1/threads/{A}")
+        assert status == 200, status
+        assert not server.identifies
+        await server.back()
+        back = time.monotonic()
+        assert await until(lambda: server.identifies, 40), "it never logged in again"
+        await ready(bot)
+        print(f"      the app after {took:.1f} s, ready {time.monotonic() - back:.1f} s after Discord was back")
+        assert bot.log_text().count("Bot ready") == 1
+        assert not faults(bot), faults(bot)
+
+
+async def boot_stops_as_fast_without_it() -> None:
+    async with machine() as (server, bot):
+        await up(bot)
+        there = await bot.stop()
+        assert bot.proc.returncode == 0, bot.proc.returncode
+        for how in ("refuse", "hang"):
+            await server.away(how)
+            bot.start()
+            assert await until(lambda: home(bot), 20), how
+            await asyncio.sleep(2)
+            away = await bot.stop()
+            assert bot.proc.returncode == 0, (how, bot.proc.returncode)
+            assert away < there + 3, f"{how}: {away:.1f} s, with Discord {there:.1f} s"
+            await server.back()
+        await up(bot)
+        await server.away("hang")
+        await asyncio.sleep(2)
+        halfway = await bot.stop()
+        assert halfway < there + 3, f"gone halfway: {halfway:.1f} s"
+        print(f"      a stop: {there:.1f} s with Discord, {away:.1f} s away at the start, "
+              f"{halfway:.1f} s gone halfway")
+
+
+async def by_itself_only_with_a_road_to_claude() -> None:
+    """A run that a stop cut off goes on without Discord, when Claude can be reached."""
+    seams = {"bot.discord.by_itself.AFTER_SECS": 4, "bot.discord.by_itself._ROAD_SECS": 1,
+             "bot.discord.reach.PROBE_PAUSES": [1, 2, 3]}
+    async with machine(seams=seams) as (server, bot):
+        await up(bot)
+        bot.cli([["gate"]])
+        assert (await bot.say(A, "Long work"))[0] == 200
+        assert await until(lambda: bot.journal("hang"), 20)
+        await bot.stop()
+        before = len(bot.journal())
+        server.road_open = False
+        await server.away()
+        bot.cli([["say", "Done after all"]])
+        bot.start()
+        assert await until(lambda: home(bot), 20)
+        await asyncio.sleep(8)
+        assert server.road_asked, "the road was never asked"
+        assert len(bot.journal()) == before, "it started without a road to Claude"
+        server.road_open = True
+        assert await until(lambda: len(bot.journal()) > before, 20), "it never went on"
+        assert await until(lambda: says(bot, A, "Done after all"), 20), "the answer is not in the app"
+        await server.back()
+        await ready(bot)
+        await asyncio.sleep(3)
+        assert len(bot.journal()) == before + 1, "a turn started twice"
+
+
+async def a_wrong_token_as_ever() -> None:
+    """Not an outage: no second try, and the process says what is wrong."""
+    async with machine() as (server, bot):
+        server.wrong_token = True
+        bot.start()
+        assert await until(lambda: "LoginFailure" in bot.log_text(), 30), bot.log_text()[-800:]
+        tries = sum("users/@me" in str(c) for c in server.calls)
+        await asyncio.sleep(8)
+        assert sum("users/@me" in str(c) for c in server.calls) == tries, "it went on trying"
+
+
+HELPERS = ("until", "main", "up", "ready", "home", "says")
 TESTS = [value for name, value in list(globals().items())
-         if inspect.iscoroutinefunction(value) and name not in ("until", "main", "up", "ready")]
+         if inspect.iscoroutinefunction(value) and name not in HELPERS]
 
 
 async def main() -> int:
