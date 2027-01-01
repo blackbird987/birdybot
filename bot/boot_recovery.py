@@ -23,6 +23,7 @@ from bot.engine.pending import PendingPrompt
 from bot.engine.turn_lock import HELD
 from bot.platform.base import ButtonSpec, NotificationService
 from bot.platform.formatting import redact_secrets
+from bot.platform.recording import went_out
 from bot.store.state import StateStore
 from bot.textutil import code_block, parse_iso_utc, quoted
 
@@ -771,7 +772,7 @@ async def post_way_back_notice(discord_bot) -> None:
                     sent = await discord_bot.messenger.send_text(place, text)
             except Exception:
                 log.exception("Could not say in %s that the old version runs", place)
-            if sent:
+            if went_out(sent):
                 way_back.told(found, place)
             elif place == lobby_id:
                 return      # no connection yet: all of it again in a minute
@@ -798,7 +799,7 @@ async def post_state_notice(store: StateStore, discord_bot) -> None:
         try:
             async with asyncio.timeout(_NOTICE_SEND_SECS):
                 sent = await discord_bot.messenger.send_text(lobby_id, state_notice_text(notice))
-            if sent:
+            if went_out(sent):
                 store.clear_state_notice()
         except Exception:
             log.exception("Could not post the notice about the state to the Ark")

@@ -36,6 +36,7 @@ from bot.engine import waiting
 from bot.fsutil import is_env_file, is_within, open_contained
 from bot.platform.base import ButtonSpec
 from bot.platform.formatting import format_delay_secs
+from bot.platform.recording import only_now
 from bot.textutil import directive_duration, directive_kv, directive_needs_owner, directive_re, find_tilde_block, is_quoted_example, mask_tilde_bodies, parse_duration, parse_iso_utc, read_duration, text_bar, unreadable_duration_note
 
 if TYPE_CHECKING:
@@ -580,10 +581,11 @@ async def _beat(
                 buttons=_stop_buttons(watch),
             )
         else:
-            msg_id = await messenger.send_text(
-                watch.channel_id, body,
-                buttons=_stop_buttons(watch), silent=True,
-            )
+            with only_now():
+                msg_id = await messenger.send_text(
+                    watch.channel_id, body,
+                    buttons=_stop_buttons(watch), silent=True,
+                )
             # An empty id means the channel is gone/unresolvable. Leave it unset
             # so the next beat retries a post rather than editing nothing.
             if msg_id:

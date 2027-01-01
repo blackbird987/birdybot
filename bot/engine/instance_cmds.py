@@ -113,7 +113,8 @@ async def on_bg(ctx: RequestContext, text: str) -> None:
         f"{escaped} queued (build mode, branch `{escaped_branch}`)",
         buttons=buttons,
     )
-    inst.message_ids.setdefault(ctx.platform, []).append(msg_id)
+    if msg_id:
+        inst.message_ids.setdefault(ctx.platform, []).append(msg_id)
     ctx.store.update_instance(inst)
 
     asyncio.create_task(_run_bg_task(ctx, inst))
@@ -177,7 +178,8 @@ async def on_release(ctx: RequestContext, text: str) -> None:
         ctx.channel_id,
         f"{escaped} — releasing ({ctx.messenger.escape(version_hint)})...",
     )
-    inst.message_ids.setdefault(ctx.platform, []).append(handle)
+    if handle:
+        inst.message_ids.setdefault(ctx.platform, []).append(handle)
     ctx.store.update_instance(inst)
 
     async def _release_with_lock() -> None:

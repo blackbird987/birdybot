@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
@@ -606,11 +607,13 @@ class NotificationService:
         Returns how many platforms took the message: zero is normal before the
         messenger has registered, so a caller that needs delivery must check.
         """
+        from bot.platform.recording import only_now, went_out   # it imports this module
         delivered = 0
         for platform, (messenger, channel_id) in self._messengers.items():
             try:
-                msg_id = await messenger.send_text(channel_id, text, buttons, silent)
-                if msg_id:
+                with only_now() if ttl else contextlib.nullcontext():
+                    msg_id = await messenger.send_text(channel_id, text, buttons, silent)
+                if went_out(msg_id):
                     delivered += 1
                 if ttl and msg_id:
                     asyncio.create_task(

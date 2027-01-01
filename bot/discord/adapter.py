@@ -168,7 +168,7 @@ def _for_later(content: str | None, embed: discord.Embed | None, not_here: list[
     """The same message as plain data, for the copy that is made when Discord is back
     (bot/discord/late_copies.py). Its buttons are left out."""
     owed = owed_text(content, not_here)
-    if embed is not None:
+    if embed is not None and owed.piece:
         shown = embed.to_dict()
         owed.piece["embed"] = {k: shown[k] for k in ("title", "description", "color", "fields", "footer") if k in shown}
     return owed

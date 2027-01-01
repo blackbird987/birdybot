@@ -53,6 +53,7 @@ from bot import config
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType
 from bot.engine import owner_marks, owner_words
 from bot.platform.base import ButtonSpec, CardSpec
+from bot.platform.recording import went_out
 from bot.platform.redact import redact_secrets
 from bot.textutil import mask_tilde_bodies, parse_iso_utc
 
@@ -1014,7 +1015,7 @@ async def post(
     pings = (loud or card.open_items or card.held) and state.kind not in _TROUBLE_KINDS
     mention = ctx.user_id if pings else None
     msg_id = await _send(ctx, card, buttons, mention)
-    if not msg_id:
+    if msg_id is None:
         # Nothing reached the thread, so nothing says what is open or that
         # the work is done: leave the thread as it is, open.
         log.error("End card: nothing could be posted in %s for %s", ctx.channel_id, iid)
@@ -1066,15 +1067,16 @@ async def post(
 async def _send(ctx, card: Card, buttons: list[list[ButtonSpec]],
                 mention: str | None) -> str | None:
     """Post the card: as an embed, else as a plain result message, else as
-    bare text. The message id, or None when nothing went out."""
+    bare text. The message id (empty when Discord gets it later), or None when
+    nothing went out."""
     silent = mention is None
     send_card = getattr(ctx.messenger, "send_card", None)
     if send_card is not None:
         try:
             msg_id = await send_card(ctx.channel_id, card.spec, buttons=buttons,
                                      silent=silent, mention_user_id=mention)
-            if msg_id:
-                return str(msg_id)
+            if went_out(msg_id):
+                return msg_id
         except Exception:
             log.warning("End card: the embed was refused, sending it as text",
                         exc_info=True)
@@ -1083,14 +1085,14 @@ async def _send(ctx, card: Card, buttons: list[list[ButtonSpec]],
         msg_id = await ctx.messenger.send_result(
             ctx.channel_id, ctx.messenger.markdown_to_markup(text),
             buttons=buttons, silent=silent, mention_user_id=mention)
-        if msg_id:
-            return str(msg_id)
+        if went_out(msg_id):
+            return msg_id
     except Exception:
         log.warning("End card: the text card was refused too", exc_info=True)
     try:
         msg_id = await ctx.messenger.send_text(ctx.channel_id, _cut(text, 1900),
                                                silent=silent)
-        return str(msg_id) if msg_id else None
+        return msg_id if went_out(msg_id) else None
     except Exception:
         log.exception("End card: no message could be posted")
         return None

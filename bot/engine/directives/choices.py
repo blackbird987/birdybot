@@ -167,7 +167,8 @@ def open_offer(
     ctx, inst, labels: list[str], msg_id: str,
     messages: list[str] | None = None,
 ) -> None:
-    """Record the offer the card ``msg_id`` now carries. Fails open.
+    """Record the offer the card ``msg_id`` now carries. Fails open. Empty when Discord
+    gets the card later: the offer then stands in the own app only.
 
     ``messages``, one per label, is what a tap sends instead of the label:
     the end card's Next buttons carry a short label and a full instruction

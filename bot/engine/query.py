@@ -21,7 +21,7 @@ from bot.engine import (
 )
 from bot.engine.directives import choices, suggest
 from bot.platform.base import HUMAN_SOURCES, RequestContext
-from bot.platform.recording import record_prompt
+from bot.platform.recording import only_now, record_prompt
 from bot.platform.formatting import (
     collapse_bot_directives,
     format_elapsed,
@@ -295,9 +295,10 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
         # leaves no more behind than its own small print.
         if not usage_brake.is_unattended(ctx):
             try:
-                prime_msg_id = await ctx.messenger.send_text(
-                    ctx.channel_id, status_text,
-                )
+                with only_now():
+                    prime_msg_id = await ctx.messenger.send_text(
+                        ctx.channel_id, status_text,
+                    )
             except Exception:
                 pass
         try:
@@ -540,7 +541,7 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
         button_msg = await lifecycle.send_result(
             ctx, inst, display_text, result=result, choices=labels,
         )
-        if labels and button_msg:
+        if labels and button_msg is not None:
             choices.open_offer(ctx, inst, labels, button_msg)
         if suggested:
             suggest.offer(ctx, inst, suggested)

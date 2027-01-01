@@ -72,6 +72,8 @@ def record_sent(
     makes the log the list of what Discord still gets.
     """
     given = list(message_ids)
+    if any(isinstance(i, Owed) and not i.piece for i in given):
+        return      # ``only_now``
     ids = [str(i) for i in given if i]
     data = dict(data or {})
     if owed := [i.piece for i in given if isinstance(i, Owed)]:
@@ -95,7 +97,8 @@ class Owed(str):
     """The id of a message that could not go out because Discord is away.
 
     Empty, so whoever wants to do something with the message sees that there is
-    none. ``piece`` is what has to go out later, as plain data.
+    none. ``piece`` is what has to go out later, as plain data: nothing for what
+    was sent ``only_now``.
     """
     piece: dict
 
@@ -111,10 +114,33 @@ _A_PING = re.compile(r"\A<@!?\d+>(?:\n|\Z)|\n<@!?\d+>\Z")
 def owed_text(content: str | None, not_here: Iterable[str] = ()) -> Owed:
     """*content* for later, without the line that would ping somebody, and the names
     of what goes along only when Discord is there."""
+    if _now.get():
+        return Owed({})
     piece: dict = {"content": _A_PING.sub("", content or "")}
     if names := list(not_here):
         piece["not_here"] = names
     return Owed(piece)
+
+
+_now: ContextVar[bool] = ContextVar("only_now", default=False)
+
+
+@contextlib.contextmanager
+def only_now() -> Iterator[None]:
+    """What is sent in here means something at this moment and never later: a state
+    that is edited as it goes, or a line that deletes itself. While Discord is away
+    it is not sent, not written down and not made up, and the app shows such a state
+    by itself."""
+    token = _now.set(True)
+    try:
+        yield
+    finally:
+        _now.reset(token)
+
+
+def went_out(message_id: Any) -> bool:
+    """Whether a send did its work: the message is there, or Discord gets it later."""
+    return bool(message_id) or (isinstance(message_id, Owed) and bool(message_id.piece))
 
 
 def is_away(exc: BaseException) -> bool:
@@ -145,6 +171,8 @@ def note_owed(thread_id: str | None) -> None:
 async def may_send(thread_id: str | None) -> bool:
     """Whether a message may go out now. Not when an earlier piece of the same event
     or an earlier message in the thread still has to: then it goes behind that."""
+    if _now.get():
+        return True
     block = _block.get()
     if block is not None and block.open and any(isinstance(i, Owed) for i in block.ids):
         return False
