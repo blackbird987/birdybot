@@ -84,7 +84,8 @@ async def run(bot: discord.Client, token: str) -> None:
             bot._trying = True  # type: ignore[attr-defined]
             log.warning("No connection to Discord (%s), trying again",
                         type(exc.__context__ or exc).__name__)
-        way_back.outside("Discord cannot be reached")
+        if not bot._ready_event.is_set():  # type: ignore[attr-defined]
+            way_back.outside("Discord cannot be reached")
         reach.logged_in(False)
         try:
             await _make_ready_again(bot)

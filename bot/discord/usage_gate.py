@@ -37,7 +37,9 @@ import discord
 
 from bot.textutil import parse_iso_utc
 from bot import config, replay_queue
+from bot.claude import road
 from bot.claude.types import InstanceStatus
+from bot.discord import by_itself, reach
 from bot.discord import interactions as interactions_mod
 from bot.discord.attachments import prepare_replayed_prompt, refresh_image_retention
 from bot.engine import cut_off, fresh_start, usage_brake
@@ -368,13 +370,10 @@ class UsageGateMixin:
 
         Before the forum map is loaded no thread can be found, and during a
         reboot drain the turn would be refused. Either way the entry is safer in
-        the file.
+        the file. Without Discord it waits a while (``by_itself``); the road to
+        Claude is asked where an entry is taken out.
         """
-        return bool(
-            self._ready_event.is_set()
-            and self._forums.forum_projects
-            and not self._runner.is_draining
-        )
+        return by_itself.time_is_up(self) and not self._runner.is_draining
 
     def _usage_queue_in_stagger(self, secs: float) -> bool:
         """True while the last release, of either lane, is younger than *secs*."""
@@ -485,6 +484,8 @@ class UsageGateMixin:
         if not await self._usage_queue_has_release(now_utc):
             return
         if not await self._usage_queue_slot_free():
+            return
+        if not reach.there() and not await road.is_open():
             return
         store = self._store
         while True:
@@ -681,7 +682,7 @@ class UsageGateMixin:
         it: until Discord is ready and has a project, it may not release either
         (``_queue_may_release``).
         """
-        await self._wait_for_ready("usage_queue_startup_drain")
+        await by_itself.wait(self, "usage_queue_startup_drain")
         await self._migrate_relative_image_paths()
         await self._fire_due_entries(datetime.now(timezone.utc))
         await self._sweep_pending_images()

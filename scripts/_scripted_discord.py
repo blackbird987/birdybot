@@ -67,6 +67,8 @@ def _iso(when: float | None = None) -> str:
 class Discord:
     def __init__(self) -> None:
         self.port = free_port()
+        self.road_port = free_port()    # stands in for the API of Claude
+        self.road_open, self.road_asked = True, 0
         self.mode = "ok"                # ok, refuse, 503, 500, slow, hang
         self.only_gateway_down = False
         self.wrong_token = False
@@ -185,7 +187,18 @@ class Discord:
         self._runner = web.AppRunner(app, access_log=None, shutdown_timeout=0.2)
         await self._runner.setup()
         await self._listen()
+        road = web.Application()
+        road.router.add_route("*", "/", self._road)
+        self._road_runner = web.AppRunner(road, access_log=None, shutdown_timeout=0.2)
+        await self._road_runner.setup()
+        await web.TCPSite(self._road_runner, "127.0.0.1", self.road_port).start()
         return self
+
+    async def _road(self, request: web.Request) -> web.Response:
+        self.road_asked += 1
+        if not self.road_open and request.transport is not None:
+            request.transport.abort()
+        return web.Response(status=404)
 
     async def _listen(self) -> None:
         if self._site is None:
@@ -230,6 +243,7 @@ class Discord:
         await self.drop_gateway()
         if self._runner is not None:
             await self._runner.cleanup()
+            await self._road_runner.cleanup()
 
     # The gateway
 
@@ -502,7 +516,9 @@ class Machine:
         self.tmp = Path(tempfile.mkdtemp(prefix="bot-away-"))
         self.discord, self.proc, self.log = discord, None, self.tmp / "out.log"
         self.code, self.box, self.data = self.tmp / "code", self.tmp / "box", self.tmp / "data"
-        self.port, self.seams = free_port(), seams or {}
+        # The way to Claude is asked of the stand-in, never of the internet.
+        self.port, self.seams = free_port(), {
+            "bot.claude.road.URL": f"http://127.0.0.1:{discord.road_port}/", **(seams or {})}
         self.claude = self.tmp / "home/.claude"
         for folder in (self.code, self.box, self.data, self.claude, self.tmp / "bin"):
             folder.mkdir(parents=True)

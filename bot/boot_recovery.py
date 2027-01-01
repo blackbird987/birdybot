@@ -17,6 +17,7 @@ from bot import chain_again, config, fsutil, paths, reboot_requests, replay_queu
 from bot.claude import memory as claude_memory
 from bot.claude import sandbox
 from bot.claude.types import InstanceOrigin
+from bot.discord import by_itself, reach
 from bot.engine import cut_off, limit_wait, notices
 from bot.engine.pending import PendingPrompt
 from bot.engine.turn_lock import HELD
@@ -162,6 +163,7 @@ async def cleanup_orphan_messages(
         return
     _resuming = auto_resuming_sessions or set()
     _drain_cbs = drain_callback_channel_ids or set()
+    await reach.wait_there()
     from bot.engine import lifecycle
     from bot.platform.base import MessageHandle
     for inst in orphans:
@@ -232,7 +234,7 @@ async def resume_interrupted_chains(
     from bot.engine.release_steps import cut_off_release_text
     from bot.engine.step_spawn import _notify_user
 
-    await discord_bot._wait_for_ready("resume_interrupted_chains")
+    await by_itself.wait(discord_bot, "resume_interrupted_chains")
 
     # Brief delay to let the first queued message start and take its lock
     await asyncio.sleep(5)
@@ -377,10 +379,13 @@ async def resume_interrupted_chains(
                     "not resuming it", session_id, steps[0])
         ctx = discord_bot._ctx(thread_id, session_id=session_id, thread_info=info)
         ctx.user_id = run.user_id
-        await ctx.messenger.send_text(
-            thread_id, text,
-            [[ButtonSpec("Continue Autopilot", f"continue_autopilot:{run.id}")]]
-            if paused else None, silent=True)
+        try:
+            await ctx.messenger.send_text(
+                thread_id, text,
+                [[ButtonSpec("Continue Autopilot", f"continue_autopilot:{run.id}")]]
+                if paused else None, silent=True)
+        except reach.DiscordAway:
+            log.warning("Could not tell thread %s that its chain stopped", thread_id)
         await _notify_user(
             ctx, f"{label} stopped at {steps[0]} after a restart. Read the message above.")
 
@@ -495,21 +500,16 @@ def log_orphan_git(store: StateStore, runner) -> None:
 
 
 async def announce_reboot(notifier: NotificationService, discord_bot) -> None:
-    """Say the bot is back, and resume the threads the reboot note names.
+    """Resume the threads the reboot note names, and say the bot is back.
 
-    No-op on a boot that was not preceded by a reboot note.
+    No-op on a boot that was not preceded by a reboot note. The resumes wait by
+    themselves (``dispatch_resume``), what is only told waits for Discord.
     """
     reboot_data = await read_reboot_note(notifier)
     if not reboot_data:
         return
 
-    # Wait for notifier to have at least one messenger registered
-    for _ in range(60):
-        if notifier._messengers:
-            break
-        await asyncio.sleep(1)
-
-    # Always broadcast "back online" to The Ark (persistent — no TTL)
+    # "Back online" always goes to The Ark (persistent, no TTL)
     reason = reboot_data.get("message", "")
     back_msg = f"✅ {config.PC_NAME} back online."
     if way_back.running_old():
@@ -518,7 +518,6 @@ async def announce_reboot(notifier: NotificationService, discord_bot) -> None:
                     f"`{way_back.bad().get('identity', '')[:12]}` does not start.")
     if reason:
         back_msg += f" ({reason})"
-    await notifier.broadcast(back_msg)
 
     # Every thread that asked goes on with its own prompt.
     waiting = reboot_requests.resumes(reboot_data) if discord_bot else []
@@ -527,6 +526,14 @@ async def announce_reboot(notifier: NotificationService, discord_bot) -> None:
             ask["channel_id"], ask["resume_prompt"], announce=None,
         ))
         log.info("Post-reboot resume waits for discord channel %s", ask["channel_id"])
+
+    await reach.wait_there()
+    # Wait for notifier to have at least one messenger registered
+    for _ in range(60):
+        if notifier._messengers:
+            break
+        await asyncio.sleep(1)
+    await notifier.broadcast(back_msg)
     if waiting:
         # dispatch_resume takes each out of the note once Discord is ready.
         # Removing it here lost the prompts whenever this process never got that far.
@@ -590,6 +597,7 @@ async def post_oom_notice(discord_bot, orphans: list, oom_reason: str | None) ->
             discord_bot._store, "out_of_memory", "bot",
             f"{notice_reason[:1].upper()}{notice_reason[1:]}. Work in progress is still on the disk.",
             happening=notice_reason)
+        await reach.wait_there()
         lobby_id = str(getattr(discord_bot, "_lobby_channel_id", "") or "")
         if lobby_id:
             # Zero is the normal count on the second-boot path above: the
