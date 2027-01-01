@@ -11,7 +11,9 @@ what it counts is only worth something when it acts as Discord does.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
+import signal
 import sys
 import tempfile
 import time
@@ -170,8 +172,106 @@ async def stand_in_refuses_a_real_bot() -> None:
     assert done.returncode not in (0, None), done.stdout[-300:]
 
 
+# --- What the owner said ---------------------------------------------------------
+
+@contextlib.asynccontextmanager
+async def machine(**env):
+    """A bot on a stand-in of its own. Nothing is started yet."""
+    server = await Discord().start()
+    bot = None
+    try:
+        bot = Machine(server, **env)
+        yield server, bot
+    finally:
+        if bot is not None:
+            await bot.close()
+        await server.stop()
+
+
+async def up(bot: Machine) -> None:
+    bot.start()
+    await ready(bot)
+
+
+async def ready(bot: Machine) -> None:
+    assert await until(lambda: "Bot ready" in bot.log_text()[-20000:], 60), bot.log_text()[-2000:]
+    assert await until(lambda: bot.inside("return bot._ready_event.is_set()"), 60)
+
+
+OWNED = """
+from bot.engine import owner_words
+owner_words.CLOCK_MARGIN_SECS = 0
+found = await owner_words._from_log({thread!r}, must_be_complete=True)
+return {{"log": found and found.messages, "read": await owner_words.read(bot.messenger, {thread!r})}}
+"""
+
+
+async def words_are_proven_by_the_time_it_listened() -> None:
+    """Typed between a stop and a start, after a kill, without the log, in a lost
+    session: each makes the log unproven, and Discord has them."""
+    async with machine() as (server, bot):
+        await up(bot)
+        new = server.snowflake()
+        server.thread(new, "Made now")
+        # In a real forum the bot knows it, and only then are the words in scope.
+        await bot.inside(f"""
+from bot.discord.forums import ThreadInfo
+for p in bot._forums.forum_projects.values():
+    p.threads[{new!r}] = ThreadInfo(thread_id={new!r}, origin='bot', topic='Made now', _title_generated=True)
+bot._forums.save_forum_map()
+bot._store.save(wait=True)
+""")
+        bot.cli(*[["say", "Done"]] * 8)
+
+        async def look(said: list[str], proven: bool, what: str) -> None:
+            want = {"log": said if proven else None, "read": said}
+            seen = []
+
+            async def right() -> bool:
+                seen[:] = [await bot.inside(OWNED.format(thread=new))]
+                return seen[0] == want
+            assert await until(right, 15), (what, seen)
+
+        server.type(new, "First words")
+        await look(["First words"], True, "one session")
+        await server.drop_gateway()
+        assert await until(lambda: server.resumes, 20), "it never resumed"
+        server.type(new, "After a resume")
+        await look(["First words", "After a resume"], True, "a resumed session")
+
+        seen = server.identifies
+        server.only_gateway_down = True
+        await server.drop_gateway(forget=True)
+        await asyncio.sleep(1)
+        server.type(new, "In a lost session")
+        server.only_gateway_down = False
+        assert await until(lambda: server.identifies > seen, 60), "no new session"
+        said = ["First words", "After a resume", "In a lost session"]
+        await look(said, False, "a lost session")
+
+        for how in (signal.SIGTERM, signal.SIGKILL):
+            await bot.stop(how)
+            said = [*said, f"While it was off after {how.name}"]
+            server.type(new, said[-1])
+            await up(bot)
+            await look(said, False, how.name)
+
+        await bot.stop()
+        env = bot.code / ".env"
+        was = env.read_text()
+        env.write_text(was + "EVENT_LOG_ENABLED=0\n")
+        await up(bot)
+        said = [*said, "To a bot without a log"]
+        server.type(new, said[-1])
+        await look(said, False, "without the log")
+        await bot.stop()
+        env.write_text(was)
+        await up(bot)
+        await look(said, False, "the log is back")
+
+
 TESTS = [value for name, value in list(globals().items())
-         if inspect.iscoroutinefunction(value) and name not in ("until", "main")]
+         if inspect.iscoroutinefunction(value) and name not in ("until", "main", "up", "ready")]
 
 
 async def main() -> int:

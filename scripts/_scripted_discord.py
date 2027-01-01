@@ -110,11 +110,13 @@ class Discord:
 
     def thread(self, tid: str, name: str, parent: str = FORUM, **more) -> dict:
         self.messages.setdefault(tid, [])
-        return self._channel(
+        made = self._channel(
             tid, 11, name, parent, owner_id=BOT, message_count=0, member_count=1,
             total_message_sent=0, applied_tags=[], thread_metadata={
                 "archived": False, "auto_archive_duration": 10080, "locked": False,
                 "archive_timestamp": _iso(), "create_timestamp": _iso()}, **more)
+        self._tell("THREAD_CREATE", {**made, "newly_created": True})
+        return made
 
     def _user(self, uid: str) -> dict:
         name = {BOT: "the-bot", OWNER: "owner", GUEST: "guest"}.get(uid, "somebody")
@@ -629,6 +631,18 @@ class Machine:
         lines = path.read_text().splitlines() if path.exists() else []
         return [e for e in map(json.loads, lines) if e["event"] == event]
 
+    async def inside(self, body: str, secs: float = 30):  # noqa: ANN201
+        """What `async def look(bot): <body>` gives in the bot's own process, as JSON."""
+        lines = "\n".join("    " + line for line in body.strip("\n").splitlines())
+        ask, answer = self.box / "look", self.box / "looked"
+        answer.unlink(missing_ok=True)
+        (self.box / "look.new").write_text(f"async def look(bot):\n{lines}\n")
+        (self.box / "look.new").replace(ask)
+        assert await until(answer.exists, secs), "the bot's process gave no answer"
+        got = json.loads(answer.read_text())
+        assert "fault" not in got, got
+        return got["gives"]
+
     def log_text(self) -> str:
         """What the process printed, which has every log line."""
         return self.log.read_text(errors="replace") if self.log.exists() else ""
@@ -664,6 +678,42 @@ def _stay_here() -> None:
     sys.addaudithook(look)
 
 
+def _let_it_look(box: Path) -> None:
+    """Runs what `Machine.inside` asks on the bot's own loop, from the moment there
+    is a bot object."""
+    import threading
+
+    from bot.discord import bot as module
+    first = module.ClaudeBot.__init__
+
+    def made(self, *args, **kwargs) -> None:  # noqa: ANN001,ANN002,ANN003
+        first(self, *args, **kwargs)
+        loop = asyncio.get_running_loop()
+
+        async def run(code: str) -> object:
+            names: dict = {}
+            exec(compile(code, "look", "exec"), names)
+            return await names["look"](self)
+
+        def watch() -> None:
+            while loop.is_running():
+                time.sleep(0.03)
+                if not (box / "look").exists():
+                    continue
+                code = (box / "look").read_text()
+                (box / "look").unlink()
+                try:
+                    answer = {"gives": asyncio.run_coroutine_threadsafe(run(code), loop).result(60)}
+                except Exception as exc:
+                    answer = {"fault": f"{type(exc).__name__}: {exc}"}
+                (box / "looked.new").write_text(json.dumps(answer))
+                (box / "looked.new").replace(box / "looked")
+
+        threading.Thread(target=watch, daemon=True).start()
+
+    module.ClaudeBot.__init__ = made
+
+
 def _be_the_bot() -> None:
     port = int(os.environ["SCRIPTED_DISCORD"])
     data = Path(os.environ["SCRIPTED_DATA"]).resolve()
@@ -686,6 +736,7 @@ def _be_the_bot() -> None:
         with contextlib.suppress(ImportError):
             if hasattr(importlib.import_module(module), attr):
                 setattr(importlib.import_module(module), attr, value)
+    _let_it_look(data.parent / "box")
     from bot.__main__ import main
     sys.argv = ["bot"]
     main()
