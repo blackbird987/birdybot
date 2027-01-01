@@ -32,6 +32,7 @@ from bot.discord import reach
 from bot.discord.app_inbox import AppInbox
 from bot.discord.reach import DiscordAway
 from bot.engine import owner_marks
+from bot.platform.recording import owed_text
 
 WENT = time.time() - 300
 There = base.Messenger
@@ -42,7 +43,7 @@ class AwayMessenger(base.Messenger):
 
     async def send_text(self, *args: object, **kw: object) -> str:
         await super().send_text(*args, **kw)
-        raise DiscordAway
+        return owed_text("")    # written down for later, and without an id
 
     async def edit_text(self, *args: object, **kw: object) -> bool:
         await super().edit_text(*args, **kw)
@@ -77,7 +78,7 @@ def away(since: float = WENT) -> SimpleNamespace:
 # By module, what of it is about sessions and not about Discord itself.
 SAME = {
     "test_app_actions": ("held_start", "waits", "next_step", "close", "key", "deploy", "update", "question"),
-    "test_app_inbox": ("choice", "action", "snooze", "settings", "action_for_real", "discard"),
+    "test_app_inbox": ("choice", "action", "snooze", "settings", "discard"),
     "test_app_later": None, "test_app_marks": None, "test_app_schedules": None, "test_app_settings": None,
 }
 
@@ -171,9 +172,33 @@ async def a_close_waits_for_discord() -> None:
         reach.current().there = False
 
 
+async def a_branch_goes_in() -> None:
+    """``test_app_inbox.action_for_real`` looks for the outcome in the message with the
+    progress. Without Discord there is none, so here it is the next thing said."""
+    print("\nA merge and a discard on a real branch of a throwaway repo")
+    from bot.claude.runner import ClaudeRunner
+    from bot.store import history
+    with patched(history, HISTORY_FILE=TMP / "history.jsonl"):
+        for action, text in (("merge", "two\n"), ("discard", "one\n")):
+            async with running():
+                bot = new_bot()
+                repo = base.built(bot)
+                bot._runner = ClaudeRunner()
+                inst = base.held(bot)
+                check((await AppInbox(bot).act(T, new_id(), action, inst.id))[1] == T, f"{action}: taken")
+                await settle()
+                check((repo / "a.txt").read_text() == text and not inst.branch, "done in the repo")
+                check(action[1:-1] in bot.posts.sent[-1][1] and not bot.posts.edited, "its outcome is told", (bot.posts.sent, bot.posts.edited))
+
+
 async def main() -> None:
+    import logging
+    handler = logging.Handler(logging.DEBUG)
+    handler.emit = lambda r: base.SEEN.append(logging.Formatter().format(r))  # type: ignore[method-assign]
+    logging.getLogger("bot").addHandler(handler)
+    logging.getLogger("bot").setLevel(logging.DEBUG)
     wanted = set(sys.argv[1:])
-    own = [tells_the_app, needs_discord, a_close_waits_for_discord]
+    own = [tells_the_app, needs_discord, a_close_waits_for_discord, a_branch_goes_in]
     base.Messenger, base.Thread = AwayMessenger, AwayThread
     todo = [(f.__name__, f) for f in own]
     for module, names in SAME.items():
