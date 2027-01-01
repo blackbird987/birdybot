@@ -51,11 +51,12 @@ from bot.app_server.inbox import (
 from bot.discord import app_files, attachments, copies, inbound, mirror, older, older_form, secret_door
 from bot.discord.app_actions import OWNER, _seen, _Send
 from bot.discord.app_projects import AppProjects
+from bot.discord.reach import DiscordAway
 from bot.engine import pending, quiet, steering
 from bot.engine.directives import choices, suggest
 from bot.engine.images import pack_messages
 from bot.peer_confine import neutralise
-from bot.platform.recording import person, send_line
+from bot.platform.recording import goes_later, note_owed, person, send_line
 from bot.services import audio
 from bot.store import event_log, older_store, picture_store
 
@@ -100,6 +101,8 @@ _REMARKS = ("[From the bot: the user marked parts of an answer you gave in this 
 
 
 _KEPT = "Your words are kept."
+# What a message that Discord gets later may wait for the log (``event_log.on_disk``).
+_ON_DISK_SECS = 1.0
 _FAR_BACK = "Reading this far back"
 
 
@@ -210,7 +213,9 @@ class AppInbox(AppProjects):
         # No suspension when that is None, so nobody else can take the id.
         if (earlier := await self.earlier(thread_id, client_id)) is not None:
             return earlier
-        self._needs_discord("A message", _KEPT)
+        if not event_log.active():
+            # Nobody would know later what Discord still has to get.
+            self._needs_discord("A message", _KEPT)
         quiet.note_owner_seen(self._bot._store)
         if suggested is not None:
             standing = suggest.current(self._bot._store, thread_id)
@@ -646,7 +651,8 @@ class AppInbox(AppProjects):
         return self._order.setdefault(thread_id, asyncio.Lock())
 
     async def _send(self, send: _Send, client_id: str, channel: Any, words: _Words) -> State:
-        """Copy it into Discord, store the id, start the turn."""
+        """Copy it into Discord, store the id, start the turn. While Discord is away
+        the log says what it still has to get (``late_copies``), and the turn starts."""
         if self._stopping:
             raise NotSent("unavailable")
         thread_id = send.thread_id
@@ -667,7 +673,7 @@ class AppInbox(AppProjects):
         try:
             if self._stopping:  # since the copies, which can take seconds
                 raise NotSent("unavailable")
-            message_ids = await self._post(channel, words.text, uploads, not_here)
+            message_ids, owed = await self._post(channel, words.text, uploads, not_here)
         except BaseException:
             attachments.unlink_image_paths(paths, site="app")
             await picture_store.forget(kept)
@@ -686,8 +692,10 @@ class AppInbox(AppProjects):
         own = "\n\n".join(filter(None, (words.typed, *words.spoken)))
         event_log.record(
             "inbound", thread_id, "\n\n".join(filter(None, (own, *(r.words for r in words.remarks)))),
-            actor=person(OWNER.is_owner), source=source, message_id=message_ids[0],
+            actor=person(OWNER.is_owner), source=source,
+            message_id=message_ids[0] if message_ids else None,
             data={"client_id": client_id, "message_ids": message_ids}
+            | ({"late": True, "owed": owed, "not_here": not_here} if owed else {})
             | ({"voice": True} if words.spoken else {})
             | ({"attachments": names} if names else {})
             | ({"pictures": kept} if kept else {})
@@ -697,30 +705,49 @@ class AppInbox(AppProjects):
                 {"piece": r.piece, "text": r.words} | ({"voice": True} if r.spoken else {})
                 for r in words.remarks]}} if words.remarks else {}),
         )
+        if owed:
+            # It stands nowhere else yet, so a power cut must not take it either.
+            event_log.on_disk(_ON_DISK_SECS)
+            note_owed(thread_id)
         self._start_turn(self._run(send, client_id, channel, words, message_ids, not_here, prompt, paths, names, source))
         return SENT
 
     async def _post(self, channel: Any, text: str, uploads: Sequence[_Upload],
-                    not_here: Sequence[str]) -> list[str]:
+                    not_here: Sequence[str]) -> tuple[list[str], list[dict]]:
         """The Discord copy: all of it or none of it. What was added comes with the
         last words, and only a message without any words starts with it. The lines
-        in ``not_here`` are about files that are not in it."""
+        in ``not_here`` are about files that are not in it.
+
+        Gives the ids, and the pieces that Discord gets later because it can't be
+        reached. Half a copy stays there then, and the rest goes under it."""
         texts = mirror.copy_of(text, list(not_here), files=bool(uploads))
         packs = [[discord.File(io.BytesIO(u.data), u.name) for u in pack] for pack in pack_messages(uploads)]
         posts: list[tuple[str, list[discord.File]]] = [(piece, []) for piece in texts]
         if packs:
             posts[-1:] = [(texts[-1], packs[0]), *(("", pack) for pack in packs[1:])]
         posted: list[Any] = []
+        owed: list[dict] = []
+        # No waiting for its turn here: the session should start on it.
+        later = event_log.active() and goes_later(str(channel.id))
         try:
             # The caller logs what they said once, as theirs.
             with event_log.covered():
                 for piece, files in posts:
-                    posted.append(await channel.send(
-                        piece, silent=True,
-                        allowed_mentions=discord.AllowedMentions.none(),
-                        **({"files": files} if files else {}),
-                    ))
-            if not posted:
+                    if not later:
+                        try:
+                            posted.append(await channel.send(
+                                piece, silent=True,
+                                allowed_mentions=discord.AllowedMentions.none(),
+                                **({"files": files} if files else {}),
+                            ))
+                            continue
+                        except DiscordAway:
+                            if not event_log.active():
+                                raise
+                            later = True
+                    owed.append({"content": piece}
+                                | ({"not_here": [file.filename for file in files]} if files else {}))
+            if not (posted or owed):
                 raise ValueError("nothing to post")
         except BaseException:
             for message in posted:
@@ -729,7 +756,7 @@ class AppInbox(AppProjects):
                 except Exception as exc:
                     log.warning("App: half a message stayed in Discord (%s)", type(exc).__name__)
             raise
-        return [str(message.id) for message in posted]
+        return [str(message.id) for message in posted], owed
 
     async def _run(self, send: _Send, client_id: str, channel: Any, words: _Words,
                    message_ids: list[str], not_here: list[str], prompt: str, paths: list[str],
@@ -741,7 +768,7 @@ class AppInbox(AppProjects):
             await inbound.run_typed(self._bot, inbound.Said(
                 channel=channel, user_id=self._bot._discord_user_id, user_name=self._owner_name(channel),
                 access=OWNER, text=prompt, note=send.note, image_paths=paths,
-                typed=words.typed, spoken=words.spoken, remarks=[r.words for r in words.remarks], message_id=message_ids[0], logged=True,
+                typed=words.typed, spoken=words.spoken, remarks=[r.words for r in words.remarks], message_id=next(iter(message_ids), None), logged=True,
                 client_id=client_id, post_ids=message_ids, not_here=not_here, interrupt=send.interrupt, source=source,
                 env_summary=words.env_summary,
                 files=[{"name": name, "size": len(p.data), "kind": "picture"}

@@ -31,7 +31,7 @@ from bot.discord.titles import is_limit_message_title, read_ai_title
 from bot.engine import fresh_start, owner_marks, owner_words, repo_desc
 from bot.engine import sessions as sessions_mod
 from bot.platform.base import RequestContext
-from bot.platform.recording import one_event, send_line
+from bot.platform.recording import goes_later, one_event, send_line
 from bot.platform.redact import redact_secrets
 from bot.textutil import parse_iso_utc, without_directives
 
@@ -2371,6 +2371,8 @@ class ForumManager:
 
         note = ""
         try:
+            if goes_later(thread_id):
+                raise LookupError("Discord does not have all of it yet")
             msgs = await self._prior_from_discord(thread_id, mode)
         except Exception as exc:
             # Discord can't be asked, and a session without any of it starts blank.

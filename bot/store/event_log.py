@@ -189,6 +189,7 @@ class _Writer:
 
     def __init__(self, path: Path) -> None:
         self._conn = _open(path)
+        self._wal = Path(f"{path}-wal")
         self._cond = threading.Condition()
         self._queue: deque[tuple[tuple, int]] = deque()
         self._chars = 0
@@ -229,6 +230,20 @@ class _Writer:
             upto = self._queued
             self._cond.wait_for(lambda: self._done >= upto or self._closing, timeout)
             return self._done >= upto and not self._closing and not self._dropped
+
+    def on_disk(self, timeout: float) -> bool:
+        """``settled``, and then also safe from a power cut."""
+        if not self.settled(timeout):
+            return False
+        try:
+            fd = os.open(self._wal, os.O_RDONLY)
+        except FileNotFoundError:
+            return True  # SQLite has put it in the file itself, which it syncs
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        return True
 
     def close(self, timeout: float) -> None:
         with self._cond:
@@ -346,6 +361,18 @@ def settled(timeout: float) -> bool:
     seconds for it. False too when the log is off or lost something. Not for the loop."""
     writer = _writer
     return writer is not None and writer.settled(timeout)
+
+
+def on_disk(timeout: float) -> bool:
+    """Whether everything recorded by now would outlive a power cut, waiting at most
+    ``timeout`` seconds and the disk's own time for it. SQLite does not see to that
+    after every batch. Only for what stands nowhere else: the caller waits."""
+    writer = _writer
+    try:
+        return writer is not None and writer.on_disk(timeout)
+    except OSError:
+        warn("sync", "could not be synced", exc_info=True)
+        return False
 
 
 def stop(timeout: float = 5.0) -> None:

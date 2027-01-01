@@ -64,6 +64,7 @@ from bot.store import event_log, picture_store
 
 if TYPE_CHECKING:
     from bot.app_server.service import AppServer
+    from bot.discord.late_copies import LateCopies
     from bot.claude.runner import ClaudeRunner
     from bot.monitor.service import MonitorService
     from bot.scheduler import Scheduler
@@ -180,6 +181,7 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
         # Between two tries to connect, when this client is closed but not gone.
         self._trying = False
         self._closing_down = False
+        self._late_copies: LateCopies | None = None  # made with the client in bot/app.py
 
         self.tree = SecretDoorTree(self)
         self._messenger: RecordingMessenger | None = None
@@ -664,6 +666,8 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
             self._periodic_refresh_task.cancel()
         if self._monitor_service:
             self._monitor_service.stop()
+        if late := getattr(self, "_late_copies", None):
+            await late.stop()
         # Or it would make the client ready again that is closed here.
         self._closing_down = True
         starting = getattr(self, "_start_task", None)

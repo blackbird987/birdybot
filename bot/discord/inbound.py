@@ -112,7 +112,8 @@ def own_words(said: Said, prompt: str, tweets: str = "") -> pending.Own:
         attachments=list(said.files) or [{"name": name} for name in said.attachments],
         client_id=said.client_id,
         post_ids=list(said.post_ids) or [m for m in [said.message_id] if m],
-        posted_by_bot=bool(said.post_ids),
+        # Not there yet when Discord is away, and then the bot posts it later.
+        posted_by_bot=bool(said.post_ids or said.client_id),
         not_here=list(said.not_here),
     )
 

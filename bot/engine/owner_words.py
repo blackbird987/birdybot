@@ -26,6 +26,7 @@ from typing import Any, NamedTuple
 from urllib.parse import quote
 
 from bot import config
+from bot.platform.recording import may_send
 from bot.platform.redact import redact_secrets
 from bot.store import event_log
 
@@ -219,6 +220,8 @@ async def _from_log(thread_id: str, *, must_be_complete: bool) -> Words | None:
 
 async def _from_discord(messenger: Any, channel_id: str) -> list[str] | None:
     try:
+        if not await may_send(str(channel_id)):
+            return None  # words from the app that are not there yet could be missing
         return await messenger.owner_messages(channel_id)
     except Exception:
         log.warning("Could not read the owner's messages in %s", channel_id, exc_info=True)

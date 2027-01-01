@@ -116,10 +116,14 @@ def owed_text(content: str | None, not_here: Iterable[str] = ()) -> Owed:
     of what goes along only when Discord is there."""
     if _now.get():
         return Owed({})
-    piece: dict = {"content": _A_PING.sub("", content or "")}
+    piece: dict = {"content": without_ping(content or "")}
     if names := list(not_here):
         piece["not_here"] = names
     return Owed(piece)
+
+
+def without_ping(content: str) -> str:
+    return _A_PING.sub("", content)
 
 
 _now: ContextVar[bool] = ContextVar("only_now", default=False)
@@ -153,6 +157,7 @@ class LateCopies:
     """What the one who makes the copies wants to hear and decides."""
     owed: Callable[[str], None]
     my_turn: Callable[[str], Awaitable[bool]]
+    behind: Callable[[str], bool]
 
 
 _late: LateCopies | None = None
@@ -177,6 +182,12 @@ async def may_send(thread_id: str | None) -> bool:
     if block is not None and block.open and any(isinstance(i, Owed) for i in block.ids):
         return False
     return _late is None or not thread_id or await _late.my_turn(str(thread_id))
+
+
+def goes_later(thread_id: str) -> bool:
+    """The same without waiting for it: whether something in the thread still has to
+    go out first."""
+    return _late is not None and _late.behind(thread_id)
 
 
 @dataclass

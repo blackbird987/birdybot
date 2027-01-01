@@ -30,7 +30,7 @@ from bot.claude import memory as claude_memory
 from bot.claude.runner import ClaudeRunner
 from bot.claude import sandbox
 from bot.claude.types import InstanceStatus
-from bot.discord import by_itself, reach
+from bot.discord import by_itself, late_copies, reach
 from bot.engine import commands as engine_commands
 from bot.engine import cut_off, notices, secret_scan, usage_brake
 from bot.platform.base import NotificationService
@@ -642,6 +642,8 @@ async def run() -> int | None:
         try:
             discord_bot = _make_discord(store, runner)
             reach.install(discord_bot)
+            discord_bot._late_copies = late_copies.LateCopies(discord_bot)
+            discord_bot._late_copies.start()
             discord_bot._scheduler = scheduler
             # Before anything can be held in this process, or it would take that
             # marker for one the last process left.
