@@ -16,9 +16,12 @@ loop. The other half is the health check: `_discord_is_down` reads the client
 as gone when it `is_closed()` **or** its start task has ended, and
 `DownGate` withholds the pings once that has held continuously for
 `SD_WATCHDOG_DOWN_GRACE_SECS` (300). The start task matters as much as
-`is_closed()`: a login that fails at boot (network not up yet) raises out of
-`bot.start()` without ever closing the client, so `is_closed()` alone reads
-that bot as healthy forever. The task is kept on the bot as `_start_task`,
+`is_closed()`: a login that is refused (a wrong token) raises without ever
+closing the client, so `is_closed()` alone reads that bot as healthy forever.
+Since 2027-01-01 a login that fails because Discord or the network is not there no
+longer ends that task and no longer restarts the bot: `bot/discord/connection.py`
+tries again on the same client, and says so before it closes anything, so nobody
+reads the client in between as gone (`discord-away.md`). The task is kept on the bot as `_start_task`,
 which also fixes it being held only by asyncio's weak reference.
 
 Worst case, a client that gave up is restarted about ten minutes after it
@@ -34,7 +37,9 @@ a healthy loop stayed `active`, an unhealthy one was killed with
 that is alive in a bot that never gets ready passed both checks above for ever.
 Now the pings also stop when a start is not ready after `START_DEADLINE_SECS`
 (300). While Discord cannot be reached the time starts over, and once the bot
-is ready the deadline is over for good. It applies only under the launcher, which
+is ready the deadline is over for good. So it is once the bot has gone to work
+without Discord, and it does not run while a session runs: a slow moment when Discord
+comes back must not end what is going on. It applies only under the launcher, which
 does something with the restart (`way-back.md`).
 
 Four things that must not drift:

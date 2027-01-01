@@ -2,8 +2,10 @@
 
 The bot writes down what happens in every thread, in the order it happened, in
 `data/events.db`. It is step 1 of our own app (`own-app.md` section 5). The app's
-server reads it, read-only (`app-server.md`). Nothing else in the bot does, so
-nothing in Discord depends on it.
+server reads it, read-only (`app-server.md`). Since 2027-01-01 two more do
+(`discord-away.md`): `bot/engine/owner_words.py`, for what the owner said, and
+`bot/discord/late_copies.py`, for what Discord still has to get. Both are read-only and
+neither holds up a message when the log is bad. Without the log nothing is made up later.
 Why a log of its own and not a mirror of what goes to Discord:
 `study/findings/2026-12-16-a-second-front-end-gets-its-own-event-log-not-a.md`.
 
@@ -42,7 +44,7 @@ Why a log of its own and not a mirror of what goes to Discord:
    Triggers make the table refuse UPDATE and DELETE, so a mistake here stays.
    The one exception is the purge, by hand and with the bot stopped.
 5. **Text from the other machine is marked untrusted** (`data.untrusted`), and
-   the app labels it on the screen. One reader puts words from the log in a prompt:
+   the app labels it on the screen. One module puts words from the log in a prompt:
    `bot/engine/owner_words.py` (`discord-away.md`). It leaves out everything with that
    flag and everything a guest said, and takes as the owner's only what rule 4 lets in.
 6. **One answer is one event.** Code that cuts a text into messages logs the
@@ -56,7 +58,8 @@ Why a log of its own and not a mirror of what goes to Discord:
 - `id`: grows by one per event over all threads. A reader resumes from the last
   id it saw.
 - `ts`: unix time when it was queued.
-- `thread_id`: the channel or thread. Empty for a `gap` and a `removed`.
+- `thread_id`: the channel or thread. Empty for a `gap`, a `listening`, a `copied` and a
+  `removed`.
 - `kind`: see below.
 - `actor`: `owner`, `guest`, `bot`, `system` or `peer`.
 - `source`: what started the turn (`user_message`, `quick_task`, `wake`, ...).
@@ -117,6 +120,9 @@ that do not block the writer, and full-text search within reach for phase 2.
   older version takes any unknown kind in a thread for news. What was typed before the
   newest one may be missing, so the log proves nothing about a thread from before it
   (`discord-away.md`).
+- `copied`: Discord has the copy that came later of the event `of` in `thread`, as
+  `message_ids`, or will not get it: `given_up` says why. In no thread, for the same reason.
+  It is no news and moves nothing. The fold uses it to link the ids to what they are of.
 - `removed`: the purge took the text out of `count` events. `events` has their
   ids (left out above 100), `secret` the name the key is stored under. The
   emptied events keep their id, time, kind and message id and carry
@@ -126,6 +132,11 @@ that do not block the writer, and full-text search within reach for phase 2.
 kept: `at` (its place among the files), `id` (its copy), and `width` and `height` when the
 file says them. `data.copies` is the same for the other files of a `file` or a `card` that
 the bot sent: `at`, `id`, and `kind` (`txt` or `bin`).
+
+`late: true` on a send or an `inbound` means that Discord was away, and `owed` has the pieces
+as they would have gone out: content, or the card. It is delivered as far as the app is
+concerned and not a failure, so it never goes with `delivered: false`. A purge takes `owed`
+away and keeps `late`, so nothing of that event is made up afterwards.
 
 `data.message_ids` is there when more than one message carried the event.
 `delivered: false` on a send means it raised or came back without an id. On an

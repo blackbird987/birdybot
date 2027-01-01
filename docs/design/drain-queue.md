@@ -22,9 +22,11 @@ format, `UsageGateMixin._fire_due_entries` is the only thing that starts an entr
 
 - **An entry leaves the file at the moment it is released**, never earlier. A
   restart before that finds it where it was.
-- **Nothing is released while Discord is not ready or a drain is on**
+- **Nothing is released before the forum map is loaded or while a drain is on**
   (`_queue_may_release`), asked again under the lock right before the entry is taken.
-  Before the forum map is loaded no thread can be found, and the entry would be gone.
+  Without the map no thread can be found, and the entry would be gone. The map comes from
+  the state file at the start. While Discord is away an entry waits 2 minutes for it and
+  then goes ahead, only when Claude can be reached (`discord-away.md`, "Who waits for what").
 - **One release clock.** A reboot entry goes 20 s after the last release
   (`DRAIN_REPLAY_STAGGER_SECS`), a usage entry 180 s after it, both only while a
   run slot is free. Reboot entries go first, then usage entries, then the brake
@@ -80,11 +82,13 @@ would then cost a whole chain. Their cards say to tap again.
 The threads with a queued button are read right after the import, before the releaser
 can take one. A set read later would miss it and resume the chain a second time.
 
-**What needs Discord waits for it without a limit** (`_wait_for_ready`): interrupted
-chains, the resume prompt of a reboot, the "Queued" cards, the verify prompts of a deploy,
-the first release of this queue, and the merge, account and resource checks. Each is
-started once per process, so giving up is losing it. It gave up after a minute until
-2026-12-26, with two different causes behind it:
+**What needs Discord waits for it without a limit** (`_wait_for_ready`): the "Queued"
+cards, and the merge, account and resource checks. Each is started once per process, so
+giving up is losing it. Interrupted chains, the resume prompt of a reboot, the verify
+prompts of a deploy and the first release of this queue wait the same way for as long as
+nothing can be done, and go ahead without Discord after 2 minutes (`by_itself.wait`). That
+is not giving up: the work is done, and Discord gets its copy later. It gave up after a
+minute until 2026-12-26, with two different causes behind it:
 
 - 2026-12-26: a slow start. Discord limited the adding of people to pinned threads for
   over a minute, and the bot only counts as ready after the forum reconcile, which ended
@@ -92,8 +96,8 @@ started once per process, so giving up is losing it. It gave up after a minute u
   `_auto_follow_pinned` after the reconcile, in the background and once per process.
   Nothing that can take minutes belongs in `reconcile_forums`.
 - 2026-12-06 and 2026-12-19: the Discord connection crashed at login. Nothing in that
-  process connects again, so there the wait never ends and the next process does the
-  work. That is accepted.
+  process connected again, so the wait never ended and the next process did the work. That
+  was accepted until 2027-01-01. Now the login is tried again for as long as it takes.
 
 A wait of a minute gives one warning, and one line when it goes on. Shutdown cancels it.
 
@@ -106,7 +110,7 @@ note with no thread to resume is removed when it is announced. After a start tha
 said a second time.
 
 **A resume looks at the chain again once it has the thread's lock.** The usage-limit retry
-does not wait for Discord, so on a slow start it can hold the thread first and carry the
+can come first, so on a slow start it can hold the thread first and carry the
 chain on. A chain it moved, ended or paused is not resumed.
 
 ## Whose request a reboot is

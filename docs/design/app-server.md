@@ -141,8 +141,10 @@ key. For the buttons see "The two doors for a button".
    puts the message on hold, see 13.
 2. **Discord gets a copy.** Discord stays complete that way, and the judge, the
    plan check, the end card and a fresh session's briefing read there what the
-   owner asked. The copy pings nobody. When one piece fails, the others are
-   deleted and nothing starts.
+   owner asked. The copy pings nobody. When Discord refuses one piece, the others are
+   deleted and nothing starts. When Discord is away the message goes to its session all the
+   same and the copy is made later, in order and once (`discord-away.md`). The event is then
+   on the disk before the turn starts.
 3. **The id is stored before the turn starts**, with no await in between
    (`app_sends` in `state.json`). The app makes the id and sends it again with
    every retry, so a lost answer never starts a second turn. An id belongs to one
@@ -171,8 +173,9 @@ key. For the buttons see "The two doors for a button".
    wrote, because that was not screened yet. A small line says what it is about, for
    whoever reads it in Discord (`mirror.ABOUT`): it pings nobody and shows no preview of
    a link, and when it fails the session still starts. When anything after that fails,
-   the thread is removed and the id is free. A held message keeps its thread, because
-   Discord asks about it in there too. An id belongs to one project, and trying again
+   the thread is removed and the id is free. It needs Discord for its thread, so while
+   Discord is away it is refused in words, with since when, and the app keeps what was written.
+   A held message keeps its thread, because Discord asks about it in there too. An id belongs to one project, and trying again
    with it gives the same thread. Its clips are written out before the thread is made,
    so the usual failure leaves nothing to remove. Its settings are on the thread when it
    is made, before the first turn reads them.
@@ -573,7 +576,9 @@ one session or many, and answers `{closed, stayed: [{thread, title, why}], undo_
 5. **At that moment it is asked once more.** A turn with news or a word of a person since the
    tap: it stays open. A run or a merge that is going on: next minute. Closed in Discord in
    the meantime: done. A session is taken off the group after it was closed and not before,
-   so a restart right there closes it twice, which does nothing, and never not at all.
+   so a restart right there closes it twice, which does nothing, and never not at all. While
+   Discord is away the group stays. One that Discord refuses five times while it is there is
+   left at the mark.
 6. **Undo puts back what was there**, also an earlier close. It is too late once the first
    session of the group is being closed in Discord, and then it says so.
 
@@ -1364,6 +1369,8 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 
 ## Known limits
 
+- While Discord is away: no new session, no branch session, no new project, and no older
+  messages the bot has no copy of. The app says since when (`discord_away_since`).
 - **A page a session made is only as closed as the browser.** In one older than Chromium 152, and in
   Firefox and Safari, a page with scripts could say something in the name of a host it has looked
   up. There it has no scripts and no elements that do that by themselves, so as far as is known

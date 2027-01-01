@@ -110,6 +110,9 @@ other.
 - After a held chain that was not merged, the later done and release commits get one
   chat judgement. A merged chain closes its thread and is skipped.
 
+- While Discord is away it holds for every thread from before the last restart, because only
+  Discord can then say whether the owner typed something in between (`discord-away.md`).
+
 ## Follow-ups
 
 - [ ] Run `/stepback` on a timer, or after a third fix to the same area.

@@ -88,7 +88,8 @@ Not counted:
   planned as well, a stop can come before the bot listens for one. A frozen bot does not
   end by SIGTERM, it is killed later. A planned stop leaves the count as it is.
 - **An outside cause**: no connection to Discord, a 5xx, no network. The bot writes it
-  down and takes it away when it is over. A wrong token is not one.
+  down and takes it away when it is over. It no longer ends because of one
+  (`discord-away.md`), so this is now about an end for another reason in such a time. A wrong token is not one.
 - **A power cut**, seen by another boot id.
 
 ### Good
@@ -143,6 +144,8 @@ going back would only hide that. Then the checkout is tried for ever, as before.
 
 ## A start that never gets ready
 
+- Since 2027-01-01 a bot without Discord is a working bot, so `StartDeadline` leaves it
+  alone. The launcher did not change: such a time is still neither good nor bad.
 - An own error in `on_ready` used to reach only a log line, and the bot stayed: connected
   and deaf. Now it ends the process. Discord or the network in the way is tried again after
   30 seconds.

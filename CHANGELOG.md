@@ -3,7 +3,21 @@
 ## [Unreleased]
 
 ### Added
+- **The app goes on when Discord is down.** Sessions, answers, choices, stop, merge, close, settings and schedules all work while Discord can't be reached: at the start, halfway and after a restart. What the app sends reaches its session at once.
+- **Discord gets its copy later**, in order, once and without a ping. Before it posts one the bot looks whether it is there already. What is older than a week, or whose thread is gone, stays out.
+- **The app says since when Discord is away**, in one quiet line, and "Discord gets this later" under what still has to go there. A new session, a new project and some older messages have to wait for Discord: the app says so and keeps your words.
+- **A scripted Discord for tests** (`scripts/_scripted_discord.py`): a real gateway and a server on this machine that can refuse, hang, break the line and come back.
 - **The bot knows what you said without asking Discord.** The merge check, the plan check and the end card read your words from the bot's own record when it can prove that it has all of them, and else from Discord as before. With neither, the merge check holds. Words typed in Discord while the bot was off are never missed: a thread that spans a restart is read from Discord.
+
+### Changed
+- **The app answers within a second of a start, also without Discord.** It used to wait for Discord: 31 seconds with Discord gone.
+- **The bot keeps trying Discord for as long as it takes**, also when the first login fails. That used to take a restart.
+- **Queues, wakes and chains wait two minutes for Discord and then go ahead** when Claude can be reached.
+
+### Fixed
+- A run no longer waits for Discord's own retries when Discord has a fault, up to half a minute per message.
+- A message from the app whose copy got lost halfway no longer comes back as "not sent" while it stands in Discord.
+- A close in the app is done in Discord once Discord really took it, and not ticked off when that failed.
 
 ## v0.102.82, Pages a session makes (2027-01-01)
 
