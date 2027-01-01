@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+- **The walls for a page a session makes.** The app's server can hand one out to one device, once, within a minute, without the login in reach. It goes with rules that take away its storage, its way to the network and its way out of its frame. In a browser that can't keep a page off the network it is shown without its scripts.
+- **A hostile page as a test** (`scripts/test_page_walls.py`): 148 ways to get out, tried in every browser on the machine, as built and with every wall taken away once.
+
 ### Fixed
 - **Search finds long answers from before the event log again.** About a third of the old answers that Discord holds in pieces never came up, and many short ones came up under the bot's name instead of the session's. The index did not have to be made again for it.
 

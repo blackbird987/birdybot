@@ -14,15 +14,18 @@ from __future__ import annotations
 
 import _bootstrap  # noqa: F401
 
+import asyncio
 import contextlib
 import os
 import random
 import shutil
+import stat
 import struct
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import traceback
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -281,9 +284,66 @@ def test_files() -> None:
     check(names(folder) == {f"{text.id}.txt"}, "with too much the oldest goes, and never one of today", names(folder))
 
 
+KEY = "sk-proj-" + "a1B2c3D4e5F6g7H8" * 3
+
+
+def test_pages() -> None:
+    print("the pages a session made")
+    folder = TMP / "made-pages"
+    file_store.start(folder)
+    try:
+        store = file_store.current()
+
+        def hand_over(html: bytes) -> file_store.Kept | None:
+            return asyncio.run(file_store.keep_page(html))
+
+        plain = hand_over(b"<p>Looms \xe2\x80\xa6</p>")
+        check((plain.kind, plain.hid) == ("page", False) and store.read(plain.id) == (b"<p>Looms \xe2\x80\xa6</p>", "page")
+              and set(plain.data(1)) == {"at", "id", "kind"}, "kept as a page because it was handed over as one", plain)
+        check(stat.S_IMODE((folder / f"{plain.id}.page").stat().st_mode) == 0o600 and stat.S_IMODE(folder.stat().st_mode) == 0o700,
+              "nobody else on the machine can read it")
+        keyed = hand_over(f"<p>{KEY}</p>".encode())
+        check(keyed.hid and KEY.encode() not in (folder / f"{keyed.id}.page").read_bytes(), "a key is taken out before it is on the disk, and that is known")
+        late = store.keep(f"<p>{KEY}</p>".encode(), kind="page")
+        check(KEY.encode() not in store.read(late.id)[0], "and once more when it is read")
+        check(file_store._store._make(b"<!doctype html><p>x").kind == "txt", "an HTML file that was only sent stays a file")
+
+        began = time.monotonic()
+        with patched(file_store, without_keys=lambda raw: (time.sleep(0.4), raw)[1]), patched(event_copies, COPY_SECS=0.1):
+            slow = hand_over(b"<p>slow")
+            check(slow is not None and file_store.PAGE_COPY_SECS == 10.0, "a page gets longer than a file", time.monotonic() - began)
+            with patched(file_store, PAGE_COPY_SECS=0.1):
+                before = names(folder)
+                check(hand_over(b"<p>too slow") is None, "and not for ever")
+            time.sleep(1.0)
+            check(names(folder) == before, "one that came too late is not left behind", names(folder) ^ before)
+
+        asyncio.run(file_store.drop(slow))
+        check(store.read(slow.id) is None, "one that was never sent goes at once")
+
+        for file in folder.iterdir():
+            file.unlink()
+        year, week, today = (store.keep(b"x" * 10, kind="page", ts=NOW - age * DAY) for age in (365, 7, 0.5))
+        text = store.keep(b"y" * 10, kind="txt", ts=NOW - 5 * DAY)
+        store.sweep(NOW)
+        check(len(names(folder)) == 4, "a page is never too old", names(folder))
+        with patched(file_store, MAX_TOTAL=10):
+            store.sweep(NOW)
+        check(len(names(folder)) == 4, "and does not count for the other files", names(folder))
+        with patched(file_store, MAX_PAGES=20):
+            store.sweep(NOW)
+        check(store.read(year.id) is None and store.read(week.id) and store.read(text.id), "with too many the oldest page goes", names(folder))
+        with patched(file_store, MAX_PAGES=1):
+            store.sweep(NOW)
+        check(names(folder) == {f"{today.id}.page", f"{text.id}.txt"}, "and never one of today", names(folder))
+    finally:
+        file_store.stop()
+    check(asyncio.run(file_store.keep_page(b"<p>x")) is None, "with no event log there is no page")
+
+
 def main() -> int:
     try:
-        for test in (test_sizes, test_reading, test_small, test_total, test_files):
+        for test in (test_sizes, test_reading, test_small, test_total, test_files, test_pages):
             try:
                 test()
             except Exception:

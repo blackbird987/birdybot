@@ -208,7 +208,8 @@
     "cut_off_chains": "python scripts/test_cut_off_chains.py",
     "kill_guard": "python scripts/test_kill_guard.py",
     "usage_brake": "python scripts/test_usage_brake.py",
-    "app_server": "python scripts/test_app_server.py"
+    "app_server": "python scripts/test_app_server.py",
+    "page_walls": "python scripts/test_page_walls.py"
   },
 
   "auth": {

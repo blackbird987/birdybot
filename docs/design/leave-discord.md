@@ -508,6 +508,18 @@ Done when: 20 known sentences are found and open at the right place, and a purge
 
 ## Build 10. Pages a session makes
 
+Status: in the build of 1 January 2027. The page that tries to get out gets nowhere, in the four browsers of this machine.
+
+As built, where it differs:
+
+- **The sandbox and the content policy were not enough.** They let WebRTC and the lookup of a name through. A newer header,
+  `Connection-Allowlist`, closes both, and only Chromium has it, from version 152 on. So the scripts of a page run only
+  there. Every other browser shows the page without its moving parts, and the app says so.
+- **Nothing opens in a tab.** The address answers only to a frame, so opening it in a tab gives one line of text.
+- **Only over https.** A browser tells a server what a request is for only on a secure address, and the point above needs that.
+- Where that header does nothing, `<link>` and `<iframe>` are taken out of the page too: without any script they still called out.
+- A page of a session that is confined, or that a guest had a part in, never gets scripts.
+
 A session can put a page in its answer that Discord could never show: designs side by side, a chart that can be tapped, a
 report with folds.
 1. One self-contained HTML file, handed over like a picture (`/image`'s rules for where it may lie, a size limit, a copy

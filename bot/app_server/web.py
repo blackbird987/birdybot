@@ -8,7 +8,9 @@ merge, a stop or another action, the answer to what is on hold, a setting, a new
 session, a device to add or forget, an account to sign in, where to send this
 device's pings, a test ping, the pairing) must also come from a page of this
 server and be JSON, or a form for a message with voice or pictures in it. The one
-exception is ``/share``, which changes nothing and reads nothing.
+exception is ``/share``, which changes nothing and reads nothing. And one address
+has no login, because a frame can't send one: a page a session made, which goes by a
+ticket that is good for one load (``pages.py``).
 Tailscale's identity headers are never looked at: without ``tailscale serve`` in
 front anybody can send them.
 
@@ -37,7 +39,7 @@ from aiohttp import BodyPartReader, web
 from aiohttp.http_exceptions import BadHttpMessage
 
 from bot import config
-from bot.app_server import live_page
+from bot.app_server import live_page, pages
 from bot.app_server.access import (
     PINGS, Access, AppProblem, DevicesFull, DevicesUnreadable, LastDevice, NotPaired, Offer, Paired, Push,
     TooManyTries, with_added,
@@ -120,7 +122,7 @@ PICTURE_HEADERS = {
     "Cache-Control": "private, max-age=86400", "Vary": "Authorization", "Content-Disposition": "inline",
 }
 # The type is always one of these two and never what the file says it is, and it is
-# never a page: a transcript or a drawing the bot sent can hold whatever a session
+# never a page to show: a transcript or a drawing the bot sent can hold whatever a session
 # read. Kept by nobody, because what is hidden in it can change.
 SENT_TYPES = {"txt": "text/plain; charset=utf-8", "bin": "application/octet-stream"}
 SENT_HEADERS = {"Cache-Control": "no-store", "Content-Disposition": "attachment"}
@@ -220,6 +222,17 @@ def _host_name(host: str) -> str:
         return (urlsplit(f"//{host}").hostname or "").rstrip(".")
     except ValueError:
         return ""
+
+
+def _frame_source(request: web.Request) -> str:
+    """For the policy of the app. Made of the parts of the Host header that were
+    understood, and never of the header: it can have a policy of its own in it."""
+    host = request.headers.get("Host", "")
+    try:
+        port = urlsplit(f"//{host}").port
+    except ValueError:
+        return "'none'"
+    return pages.frame_source(_host_name(host), port)
 
 
 def _who(request: web.Request) -> str:
@@ -680,9 +693,12 @@ class Api:
         self._sent_files = SentFiles(source, inbox)
         self._older = Older(source, inbox)
 
+        self._tickets = pages.Tickets(lambda device: bool(access.id_of(device)))
+
     def stop(self) -> None:
         self._pictures.stop()
         self._sent_files.stop()
+        self._tickets.drop()
 
     def make_app(self) -> web.Application:
         app = web.Application(middlewares=[self._guard], client_max_size=SAY_BYTES, logger=SILENT_LOG)
@@ -742,14 +758,20 @@ class Api:
         app.router.add_post("/api/v1/push", self.set_push)
         app.router.add_post("/api/v1/push/off", self.end_push)
         app.router.add_post("/api/v1/push/test", self.test_push)
+        app.router.add_post("/api/v1/threads/{id}/events/{event}/pages/{at}/ticket", self.page_ticket)
         app.router.add_post("/share", self.shared)
+        app.router.add_get("/page/{ticket}", self.made_page, allow_head=False)
         app.router.add_get("/shells/own-app.apk", self.apk, allow_head=False)
         app.router.add_get("/{file:(?!api/).*}", self.file, allow_head=False)
         return app
 
     @staticmethod
     async def _add_headers(request: web.Request, response: web.StreamResponse) -> None:
-        response.headers.update(HEADERS)
+        if isinstance(response, pages.PageAnswer):
+            response.headers.update(response.policy)
+        else:
+            response.headers.update(HEADERS)
+            response.headers["Content-Security-Policy"] += f"; frame-src {_frame_source(request)}"
         response.headers.pop("Server", None)
 
     @web.middleware
@@ -901,6 +923,36 @@ class Api:
         """One file the bot sent, by its place like a picture. To keep and not to show."""
         data, kind = await _found(self._sent_files.get(*await self._place(request, "file")), "file")
         return web.Response(body=data, headers={"Content-Type": SENT_TYPES[kind], **SENT_HEADERS})
+
+    async def page_ticket(self, request: web.Request) -> web.Response:
+        """The address of a page a session made, good for one load. Here and not at
+        that address is where somebody hears that there is no page any more."""
+        await _sent_json(request, PAIR_BYTES)
+        tid, event, at = await self._place(request, "page")
+        ref = await self._source.run(self._source.events.page_made, tid, event, at)
+        if ref is None:
+            raise _nothing("page")
+        found = await self._source.run(self._source.files.read, ref.ids[0])
+        if found is None or found[1] != "page":
+            raise Refused(404, "not_found", "The bot does not have this page any more.")
+        # What loads the page is asked again there: this is only for the words.
+        inside = pages.keeps_in(request.headers.get("User-Agent", ""))
+        try:
+            ticket = self._tickets.give(found[0], scripts=ref.scripts, device=request["device"], who=_who(request))
+        except pages.TooManyOpen:
+            raise Refused(429, "rate_limited", "Too many pages are being opened. Try again in a minute.", 60) from None
+        return web.json_response(
+            {"address": f"/page/{ticket}", "scripts": "session" if not ref.scripts else "on" if inside else "browser"},
+            headers={"Cache-Control": "no-store"})
+
+    async def made_page(self, request: web.Request) -> web.Response:
+        """What a session made, in the app's frame and nowhere else."""
+        # Before anything else, so that it is used up however this ends.
+        ticket = self._tickets.take(request.match_info["ticket"], _who(request))
+        if ticket is None or request.headers.get("Sec-Fetch-Dest") != "iframe":
+            return web.Response(status=404, text="This page can only be opened in the app.",
+                                headers={"Cache-Control": "no-store"})
+        return pages.PageAnswer(ticket.html, scripts=ticket.scripts, inside=pages.keeps_in(request.headers.get("User-Agent", "")))
 
     async def _place(self, request: web.Request, what: str) -> tuple[str, int, int]:
         """The thread, the event and the place in it, of a thread the app knows."""

@@ -61,7 +61,7 @@ from bot.engine.plan_usage import AccountUsage
 from bot.engine.turn_lock import Holder
 from bot.platform.buttons import merge_failed_button_specs
 from bot.store import event_log, older_store
-from bot.store.file_store import FileStore
+from bot.store.file_store import FileStore, MadePage
 from bot.store.picture_store import PictureStore
 from bot.store.records import DeployState
 from bot.store.state import StateStore
@@ -242,6 +242,14 @@ class Stage:
     def keep_files(self, *files: tuple[int, bytes]) -> list[dict]:
         """``data.copies``, the same for files that are no picture."""
         return [kept.data(at) for at, data in files if (kept := self.files.keep(data))]
+
+    def a_page(self, tid: str, name: str, html: str, ago: float, *, title: str = "", scripts: bool = True) -> int:
+        """The event of a page a session made, with the copy the bot keeps of it."""
+        kept = self.files._make(MadePage(html.encode()))
+        assert kept is not None
+        told = {"name": name, "size": len(html.encode()), "title": title or name} | ({"scripts": True} if scripts else {})
+        return self.say(tid, "file", "", ago, message_id=self.id_at(ago), message_ids=[self.id_at(ago)],
+                        files=[told], copies=[kept.data(0)])
 
     def track(self, *ids: str) -> None:
         self.runner.tracked_ids |= frozenset(ids)

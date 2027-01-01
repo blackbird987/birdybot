@@ -75,6 +75,7 @@ BESIDE: dict[str, str] = {
     "test_cut_off_chains": "a minute, half of it waiting, all in its own folders",
     "test_lifetime_cap": "almost only waits: 50 s for half a second of work",
     "test_limit_chains": "the longest one: whole chains with real git, all in its own folders",
+    "test_page_walls": "two minutes of real browsers, one at a time, each in its own folder",
     "test_runner_watchdog": "almost only waits: 40 s for half a second of work",
     "test_start_check": "real starts of a copy of the bot, one after another, all in its own folder",
 }

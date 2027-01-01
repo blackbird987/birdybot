@@ -207,6 +207,10 @@ or not at all, mode 0600, an id that means nothing, never a path in the event. W
 - **Text or not is decided by its bytes** and never by its name.
 - **Up to 27 MB each, for 90 days, 2 GB together.** There is no small version to keep, so
   after that the copy goes and Discord is asked. Nothing younger than a day is touched.
+- **A page a session made is a third kind** (`page`, `app-server.md`). It is UTF-8 text past the
+  same filter, both ways. It is nowhere else, not in Discord either, so it does not go by age:
+  only by a limit of its own, 1 GB for all pages, oldest first. It may take 10 seconds to
+  keep, and one that could not be kept counts as not handed over.
 
 
 ## Live state

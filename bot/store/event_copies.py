@@ -8,8 +8,8 @@ kept, how it is read and what happens to an old one is up to each of them.
 Rules that must hold for both:
 
 - A copy never delays or breaks a send. It is made on a thread of its own, it
-  gets ``COPY_SECS`` and no longer, and whatever goes wrong with it means there
-  is no copy.
+  gets ``COPY_SECS`` and no longer (who waits for something bigger says how long),
+  and whatever goes wrong with it means there is no copy.
 - Nobody but the bot's own user can read one, and nobody ever sees half of one.
 - Nothing younger than a day is ever taken away.
 """
@@ -29,7 +29,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Generic, Protocol, TypeVar
+from typing import Any, Generic, Protocol, TypeVar
 
 log = logging.getLogger(__name__)
 
@@ -91,16 +91,16 @@ class Copies(ABC, Generic[K]):
     # --- keeping one ---
 
     @abstractmethod
-    def _make(self, source: Path | bytes) -> K | None:
+    def _make(self, source: Any) -> K | None:
         """Keep this one, or None when it is not for this store."""
 
-    async def copy(self, sources: Sequence[Path | bytes]) -> list[K | None]:
-        """A copy of each that belongs here. Never raises, and never takes
-        longer than ``COPY_SECS``: what is not there by then is not kept."""
+    async def copy(self, sources: Sequence[Any], *, secs: float | None = None) -> list[K | None]:
+        """A copy of each that belongs here. Never raises, and never takes longer
+        than ``secs`` (``COPY_SECS``): what is not there by then is not kept."""
         given_up = threading.Event()
         try:
             return await asyncio.wait_for(asyncio.wrap_future(
-                self._pool.submit(self._copy, sources, given_up)), COPY_SECS)
+                self._pool.submit(self._copy, sources, given_up)), COPY_SECS if secs is None else secs)
         except Exception as exc:
             log.warning("%s: no copy was kept (%s)", self._NAME, type(exc).__name__)
             return [None] * len(sources)
@@ -108,7 +108,7 @@ class Copies(ABC, Generic[K]):
             # After an answer this says nothing any more.
             given_up.set()
 
-    def _copy(self, sources: Sequence[Path | bytes], given_up: threading.Event) -> list[K | None]:
+    def _copy(self, sources: Sequence[Any], given_up: threading.Event) -> list[K | None]:
         kept: list[K | None] = []
         for source in sources:
             one = None

@@ -37,7 +37,8 @@ a file that is gone is not. Nothing is registered anywhere.
 Not chosen: a page of the project's own shown inside the app. That puts foreign
 code next to the owner's login, looks different per project, and needs every
 project to run a web server. Also not chosen: `bot/monitor/`, which fetches one
-fixed usage format.
+fixed usage format. One file that a session hands over in an answer is something else, and
+has its own walls: `app-server.md`, "A page a session made".
 
 ## Rules that must hold
 
