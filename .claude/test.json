@@ -210,7 +210,8 @@
     "kill_guard": "python scripts/test_kill_guard.py",
     "usage_brake": "python scripts/test_usage_brake.py",
     "app_server": "python scripts/test_app_server.py",
-    "page_walls": "python scripts/test_page_walls.py"
+    "page_walls": "python scripts/test_page_walls.py",
+    "page_open_check": "python scripts/page_open_check.py --app-dir DIR (by hand, needs a browser and a build from scripts/app_build.py --out DIR)"
   },
 
   "auth": {
