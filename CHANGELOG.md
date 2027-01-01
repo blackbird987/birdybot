@@ -15,6 +15,7 @@
 - **Queues, wakes and chains wait two minutes for Discord and then go ahead** when Claude can be reached.
 
 ### Fixed
+- A question you answer while Discord is away no longer stays open in the app.
 - When Discord goes away right after a start, The Ark is tidied once it is back. The tidying used to break off with an error.
 - A run no longer waits for Discord's own retries when Discord has a fault, up to half a minute per message.
 - A message from the app whose copy got lost halfway no longer comes back as "not sent" while it stands in Discord.

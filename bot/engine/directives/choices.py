@@ -33,6 +33,7 @@ from datetime import datetime, timezone
 
 from bot import config
 from bot.platform.redact import redact_secrets
+from bot.store import event_log
 from bot.textutil import find_tilde_block, is_quoted_example, mask_tilde_bodies
 
 log = logging.getLogger(__name__)
@@ -221,14 +222,26 @@ def offer_labels_for(
     return list(offer.get("labels") or []) or None
 
 
-async def _strip(messenger, channel_id: str, msg_id: str | None) -> None:
+async def strip_offer(messenger, channel_id: str, offer: dict) -> None:
+    """Take the row of a closed offer off its card, and say so in the event log.
+
+    The messenger writes down what it did to the message. With no message yet, or
+    one Discord would not change, the offer is over all the same, and the own app
+    only hears of it from the log (docs/design/discord-away.md).
+    """
+    msg_id = offer.get("msg_id")
     strip = getattr(messenger, "strip_button_rows", None)
-    if not msg_id or strip is None:
-        return
-    try:
-        await strip(channel_id, msg_id, CHOICE_PREFIX)
-    except Exception:
-        log.debug("Could not strip choice row from %s", msg_id, exc_info=True)
+    if msg_id:
+        if strip is None:
+            return
+        try:
+            if await strip(channel_id, msg_id, CHOICE_PREFIX) is not False:
+                return
+        except Exception:
+            log.debug("Could not strip choice row from %s", msg_id, exc_info=True)
+    if instance_id := offer.get("instance_id"):
+        event_log.record("buttons_removed", channel_id, message_id=msg_id, instance_id=instance_id,
+                         data={"prefix": f"{CHOICE_PREFIX}{instance_id}:"})
 
 
 async def close_offer(ctx, channel_id: str | None, reason: str) -> None:
@@ -254,7 +267,7 @@ async def close_offer(ctx, channel_id: str | None, reason: str) -> None:
            instance_id=offer.get("instance_id"), repo=offer.get("repo"),
            detail=reason.split(":", 1)[1] if ":" in reason else None,
            seconds=_age(offer))
-    await _strip(ctx.messenger, channel_id, offer.get("msg_id"))
+    await strip_offer(ctx.messenger, channel_id, offer)
 
 
 def close_reason(source: str) -> str:
@@ -354,7 +367,7 @@ async def expire_stale(store, messenger, *, now: float | None = None) -> int:
         n += 1
         record("expired", channel_id=channel_id,
                instance_id=offer.get("instance_id"), repo=offer.get("repo"))
-        await _strip(messenger, channel_id, offer.get("msg_id"))
+        await strip_offer(messenger, channel_id, offer)
     return n
 
 

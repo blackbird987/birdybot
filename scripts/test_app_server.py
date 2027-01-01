@@ -4265,9 +4265,13 @@ async def test_around() -> None:
             say("buttons_removed", message_id="9001"),
             say("nothing_new", instance_id="q-1", runs=["q-1"]),
             say("delete", message_id="7001"),
+            # Of a question that Discord did not have yet.
+            say("buttons_removed", prefix="choice:q-1:"),
+            say("tap", callback="choice:q-1:0", label="Yes"),
         ]
         for kind, more in (("edit", {"message_id": "9030"}), ("changed", {"client_id": "c-30"}), ("cancelled", {}),
-                           ("nothing_new", {"runs": ["q-30"]}), ("nothing_new", {}), ("delete", {"message_id": "9031"}), ("message", {"message_id": "9100"})):
+                           ("nothing_new", {"runs": ["q-30"]}), ("nothing_new", {}), ("delete", {"message_id": "9031"}),
+                           ("buttons_removed", {"prefix": "choice:q-30:"}), ("tap", {"callback": "stop_waiting"}), ("tap", {"callback": "choice:q-10:0"}), ("message", {"message_id": "9100"})):
             say(kind, "Not about it", **more)
         for n in range(5):
             last = say("progress", f"Went on {n}", instance_id="q-1", message_id="8001")

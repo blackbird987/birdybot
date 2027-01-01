@@ -235,7 +235,10 @@ export type EditEvent = EventBase<
 
 export type DeleteEvent = EventBase<"delete", Acted>;
 
-/** Button rows whose callback starts with `prefix` went away. */
+/**
+ * Button rows whose callback starts with `prefix` went away. Without a `message_id`
+ * they are the choices of a question that Discord does not have yet.
+ */
 export type ButtonsRemovedEvent = EventBase<"buttons_removed", Acted & { prefix: string }>;
 
 /** The bot closed the thread. */

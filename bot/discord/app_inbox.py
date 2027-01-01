@@ -851,7 +851,7 @@ class AppInbox(AppProjects):
     async def _pick(self, thread_id: str, button: str, instance_id: str,
                     offer: dict, idx: int, label: str) -> None:
         channel = await self._woken(thread_id)
-        await choices._strip(self._bot.messenger, thread_id, offer.get("msg_id"))
+        await choices.strip_offer(self._bot.messenger, thread_id, offer)
         await inbound.run_choice(self._bot, inbound.Picked(
             channel=channel, channel_id=thread_id, user_id=self._bot._discord_user_id,
             user_name=self._owner_name(channel), access=OWNER, instance_id=instance_id,

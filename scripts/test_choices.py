@@ -367,6 +367,38 @@ def case_offer_lifecycle(tmp: Path) -> None:
     _check("fails open without store support", choices.claim_for_tap(bare, "c", "i", 0) == (None, None))
 
 
+def case_closed_without_discord(tmp: Path) -> None:
+    """The own app hears that a question is over from the log, also when no message says so."""
+    said: list[tuple] = []
+
+    class _Refuses(_Messenger):
+        def __init__(self, answer) -> None:  # noqa: ANN001
+            super().__init__()
+            self.answer = answer
+
+        async def strip_button_rows(self, cid, msg_id, prefix):  # noqa: ANN001
+            if isinstance(self.answer, Exception):
+                raise self.answer
+            return self.answer
+
+    store = _store(tmp)
+    was = choices.event_log.record
+    choices.event_log.record = lambda kind, thread, **more: said.append((kind, thread, more))
+    try:
+        for what, msg_id, answer, told in (
+                ("not in Discord yet", "", True, True), ("Discord is away", "555", OSError("away"), True),
+                ("Discord refuses", "555", False, True), ("stripped", "555", True, False)):
+            said.clear()
+            ctx = _ctx(store, _Refuses(answer))
+            choices.open_offer(ctx, _inst(), ["A", "B"], msg_id)
+            asyncio.run(choices.close_offer(ctx, "chan-1", "typed"))
+            want = [("buttons_removed", "chan-1", {
+                "message_id": msg_id, "instance_id": "q-1", "data": {"prefix": "choice:q-1:"}})] if told else []
+            _check(f"closed, {what}", said == want and store.get_choice_offer("chan-1") is None, repr(said))
+    finally:
+        choices.event_log.record = was
+
+
 def case_prepare_and_send(tmp: Path) -> None:
     store = _store(tmp)
     inst = _inst()
@@ -742,6 +774,7 @@ def main() -> int:
             case_parse()
             case_rows()
             for name, case in (("a", case_offer_lifecycle), ("b", case_prepare_and_send),
+                               ("away", case_closed_without_discord),
                                ("c", case_gates), ("d", case_tap_handler)):
                 sub = tmp / name
                 (sub / "s2").mkdir(parents=True)

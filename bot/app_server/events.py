@@ -456,6 +456,13 @@ class EventReader:
         return Page(events, next_after, has_more, has_earlier, latest, [public_event(row) for row in later])
 
 
+def _asked_by(facts: dict) -> str | None:
+    """The run whose choices this tap or removed row is about: what a question goes by
+    that Discord did not have yet."""
+    name, _, rest = str(facts.get("callback") or facts.get("prefix") or "").partition(":")
+    return rest.partition(":")[0] if name == "choice" else None
+
+
 def _later(conn: sqlite3.Connection, thread_id: str, rows: list[Any], high: int) -> list[Any]:
     """The events after ``high`` that are about something in these rows. Without them
     a text would stand there that was taken back, and an old question would look open."""
@@ -486,7 +493,8 @@ def _later(conn: sqlite3.Connection, thread_id: str, rows: list[Any], high: int)
     last: dict[str, int] = {}
     for id_, kind, message_id, instance_id, data in conn.execute(
             "SELECT id, kind, message_id, instance_id,"
-            " CASE WHEN kind IN ('changed', 'cancelled', 'nothing_new') THEN data END FROM events"
+            " CASE WHEN kind IN ('changed', 'cancelled', 'nothing_new') OR message_id IS NULL AND kind IN ('tap', 'buttons_removed')"
+            " THEN data END FROM events"
             f" WHERE thread_id = ? AND id > ? AND kind IN ('progress', {','.join('?' * len(_ABOUT))}) ORDER BY id",
             (thread_id, high, *_ABOUT)):
         if kind == "progress":
@@ -497,7 +505,8 @@ def _later(conn: sqlite3.Connection, thread_id: str, rows: list[Any], high: int)
         elif data:
             facts = _json(data)
             if facts.get("client_id") in clients or (
-                    kind == NOTHING_NEW and runs.intersection(map(str, facts.get("runs") or ()))):
+                    kind == NOTHING_NEW and runs.intersection(map(str, facts.get("runs") or ()))) or (
+                    _asked_by(facts) in runs):
                 wanted.append(id_)
     wanted = sorted({*wanted, *last.values()})
     found: list[Any] = []

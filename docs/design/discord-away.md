@@ -25,6 +25,9 @@ What discord.py itself does in an outage was measured:
 3. **The event log is the only list of what is owed.** An event with `late` is owed until a
    `copied` event names it. Nothing else is ever made up: not what Discord refused, and
    nothing from before this version.
+   A question that is over is the other way round: the app hears it from a
+   `buttons_removed` of its own (`choices.strip_offer`) when no message could say so, with
+   the choices' own prefix, because a question that Discord does not have has no id.
 4. **A turn is started once.** No late copy, replay or second try of a send starts one.
 5. **Before a copy is made up after an answer that got lost, Discord is read.** Our nonce
    covers only the second try of a copy, never the live send.

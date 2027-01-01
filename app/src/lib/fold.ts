@@ -189,6 +189,11 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
     const key = messageId === null ? undefined : byMessage.get(messageId);
     return key === undefined ? undefined : items.get(key);
   };
+  /** The item a tap or a removed row is about. A question that is not in Discord goes by its choices. */
+  const asked = (messageId: string | null, callback: string): ViewItem | undefined =>
+    messageId === null && isChoice(callback)
+      ? [...items.values()].findLast((i) => isContent(i) && i.buttons.some((b) => b.data.startsWith(callback)))
+      : target(messageId);
 
   for (const event of ordered) {
     const base: Item = { key: `e${event.id}`, id: event.id, ts: event.ts };
@@ -346,7 +351,7 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
 
       case "tap": {
         const { callback, label, values, stale } = event.data;
-        const item = target(event.message_id);
+        const item = asked(event.message_id, callback);
         const button = isContent(item) ? item.buttons.find((b) => b.data === callback) : undefined;
         if (button && !stale) button.picked = true;
         add(
@@ -394,9 +399,9 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
       }
 
       case "buttons_removed": {
-        const item = target(event.message_id);
-        if (!isContent(item)) break;
         const { prefix } = event.data;
+        const item = asked(event.message_id, prefix);
+        if (!isContent(item)) break;
         const goes = (b: ButtonView) => b.data.startsWith(prefix);
         // Choices stay readable after the pick, the rest just goes.
         if (item.buttons.some((b) => b.choice && goes(b))) item.buttonsOpen = false;

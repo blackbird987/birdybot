@@ -595,6 +595,8 @@ async def also_a_picture_a_page_and_a_choice() -> None:
         status, said = await bot.ask(f"/api/v1/threads/{A}/choice", {"id": str(uuid.uuid4()), "button": button})
         assert status == 200, (status, said)
         assert await until(lambda: says(bot, A, "The left one it is"), 20)
+        gone = [e for e in (await thread_of(bot, A))["events"] if e["kind"] == "buttons_removed"]
+        assert gone and button.startswith(gone[0]["data"]["prefix"]) and "delivered" not in gone[0]["data"], gone
         assert len(bot.journal()) == 2, bot.journal()
         assert "did not" not in json.dumps(bot.journal()), "the session was asked to share it again"
         await server.back()

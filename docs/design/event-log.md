@@ -101,8 +101,9 @@ that do not block the writer, and full-text search within reach for phase 2.
   edits are left out: an app reads "Live state" for those. `started` has no
   `instance_id`, join it to the later states by `message_id`.
 - `edit`, `delete`, `buttons_removed`, `closed`, `expand`, `collapse`: something
-  happened to a message that already exists. They point at it and never repeat
-  its text, except an `edit` that brings new text. `in_place` on an expand or
+  happened to a message that already exists (a `tap` or `buttons_removed` without a
+  `message_id` is about the choices its callback or prefix names). They point at
+  it and never repeat its text, except an `edit` that brings new text. `in_place` on an expand or
   collapse: the first message is the answer's own, rewritten.
 - `list`: `/list` output. `history_loaded`: old turns copied in from a session
   file, as a pointer and a count.

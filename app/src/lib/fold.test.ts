@@ -347,6 +347,18 @@ describe("questions", () => {
     expect(item).toMatchObject({ buttons: [{ label: "One" }, { label: "Two" }] });
   });
 
+  it("is answered too when Discord never had it, and only that one", () => {
+    const late = { late: true, delivered: false } as const;
+    const items = fold((add) => {
+      add(9, "result", "Which?", { ...late, buttons: [choices("q-1", "One", "Two")] });
+      add(8, "buttons_removed", "", { prefix: "choice:q-1:" });
+      add(8, "tap", "", { callback: "choice:q-1:1", label: "Two" }, { actor: "owner" });
+      add(7, "result", "And now?", { ...late, buttons: [choices("q-12", "Three", "Four")] });
+    });
+    expect(items.map(isOpenQuestion)).toEqual([false, false, true]);
+    expect(items[0]).toMatchObject({ buttons: [{ label: "One", picked: false }, { label: "Two", picked: true }] });
+  });
+
   it("asks nothing in a message that never arrived", () => {
     const items = fold((add) => {
       add(2, "result", "Which?", { delivered: false, buttons: [choices("q-1", "One", "Two")] });
