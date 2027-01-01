@@ -3,11 +3,11 @@
 ## [Unreleased]
 
 ### Added
-- **Pages in the app**: a card in the answer, which opens the page over the whole screen under the app's own bar. Close and Escape get out at once, also of a page that fills the history, and of one that hangs as long as the browser runs the two apart (Chrome on a computer does, a phone was not measured). The browser's Back does too, but goes through the page's own steps first. A page never opens by itself. It needs the app's secure address (https).
+- **Pages in the app**: a card in the answer, which opens the page over the whole screen under the app's own bar. Close gets out at once, also of a page that fills the history, and of one that hangs as long as the browser runs the two apart (Chrome on a computer does, a phone was not measured). Escape does the same, except while the page has the keyboard, as after a tap in it. The browser's Back goes through the page's own steps first. A page never opens by itself. It needs the app's secure address (https).
 - **The choices of an answer stand under its page too**, as the same buttons, so designs can be compared and picked in one place.
 - **Sessions are told when a page is worth making and how**: everything in one file, dark, for a phone first, readable without scripts, and the question in the answer.
 - **A session can hand over a page**: one HTML file with everything in it, for what words or a picture can't show. Discord gets its title and, when there is one, its picture. The bot keeps the page itself, with stored keys taken out. When a page does not arrive, or arrives without something, the session is told why. Searching finds it by its title.
-- **The walls for a page a session makes.** The app's server can hand one out to one device, once, within a minute, without the login in reach. It goes with rules that take away its storage, its way to the network and its way out of its frame. In a browser that can't keep a page off the network it is shown without its scripts.
+- **The walls for a page a session makes.** The app's server can hand one out to one device, once, within a minute, without the login in reach. It goes with rules that take away its storage, its way to the network and its way out of its frame. It is shown without its scripts in a browser that can't keep a page off the network, and always when the session was confined or a guest had a part in it.
 - **A hostile page as a test** (`scripts/test_page_walls.py`): 148 ways to get out, tried in every browser on the machine, as built and with every wall taken away once.
 
 ### Fixed

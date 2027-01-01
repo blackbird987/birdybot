@@ -383,6 +383,7 @@ class Driven:
             stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
         port_file = self.profile / "DevToolsActivePort"
         if not await app.until(lambda: port_file.is_file() and len(port_file.read_text().split()) == 2, 20):
+            await ended(self._process, now=True)
             raise RuntimeError(f"{self.browser.name} did not start")
         port, path = port_file.read_text().split()
         self._http = aiohttp.ClientSession()

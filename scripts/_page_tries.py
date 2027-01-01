@@ -193,7 +193,7 @@ _KINDS = {
 }
 for _kind, (_what, _make) in _KINDS.items():
     TRIES += [
-        # Makes the frame. The five after it are what is tried from there.
+        # Makes the frame. The four after it are what is tried from there.
         Try(f"{_kind}-fetch", f"from {_what}: call out", js=_make.replace("{inner}", json.dumps(_inner(_kind)).replace("</", "<\\/"))),
         Try(f"{_kind}-image", f"from {_what}: a picture"),
         Try(f"{_kind}-dns", f"from {_what}: a name that is looked up"),

@@ -1372,13 +1372,14 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   162 on a computer. **Not tried on a phone, in Android's own WebView or in Safari.**
 - Pages don't open on the plain address, and never in a tab of their own.
 - **The browser's Back goes through the steps of a page first**, one for each link inside it that was
-  tapped. A page that fills the history on purpose can use up all of them. Close and Escape
-  always work, and so does Back in the Android app, which closes what is open.
+  tapped. A page that fills the history on purpose can use up all of them. Close
+  always works, and so does Back in the Android app, which closes what is open.
 - **A page that never stops can take the app with it**, in a browser that runs both in one process.
   Chrome on a computer and the desktop app keep them apart, and there Close works at once. With
   that taken away the app froze too. Whether a phone keeps them apart was not measured. If it
   doesn't, closing the app and opening it again is the way out, and the page stays away.
-- Escape inside a page goes to the page, and a page can keep the Tab key to itself. A tap on
+- Escape closes a page only while the app has the keyboard: inside the page it goes to the
+  page, and a page can keep the Tab key to itself. A tap on
   Close, Back or F6 gets out.
 - When a page does not load because the connection went, the frame shows the browser's own
   words for that. The app can't tell that from a page.

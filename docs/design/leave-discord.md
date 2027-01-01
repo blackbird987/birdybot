@@ -520,7 +520,7 @@ As built, where it differs:
 - **Only over https.** A browser tells a server what a request is for only on a secure address, and the point above needs that.
 - Where that header does nothing, `<link>` and `<iframe>` are taken out of the page too: without any script they still called out.
 - A page of a session that is confined, or that a guest had a part in, never gets scripts.
-- The browser's Back goes through the steps a page made before it closes the page. Close and Escape close it at once.
+- The browser's Back goes through the steps a page made before it closes the page. Close closes it at once, and so does Escape while the app has the keyboard.
 - At most three pages in an answer, 5 MB each. Search finds one by its title.
 
 A session can put a page in its answer that Discord could never show: designs side by side, a chart that can be tapped, a

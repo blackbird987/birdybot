@@ -69,10 +69,10 @@ _LINES = re.compile(rb"<(?:link|iframe)(?=[\s/>])", re.IGNORECASE)
 
 def headers(scripts: bool) -> dict[str, str]:
     """Of the answer with a page in it, and of no other."""
+    sandbox, inline = ("sandbox allow-scripts", "'unsafe-inline'") if scripts else ("sandbox", "'none'")
     return {
         "Content-Security-Policy": (
-            f"sandbox{' allow-scripts' if scripts else ''}; default-src 'none'; "
-            f"script-src {chr(39)}{'unsafe-inline' if scripts else 'none'}{chr(39)}; style-src 'unsafe-inline'; "
+            f"{sandbox}; default-src 'none'; script-src {inline}; style-src 'unsafe-inline'; "
             "img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"),
         # Nothing at all, so not even this server. https://w3c.github.io/connection-allowlists/
         "Connection-Allowlist": "()",
