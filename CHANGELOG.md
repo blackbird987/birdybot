@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.83, The app goes on when Discord is down (2027-01-01)
+
 ### Added
 - **The app goes on when Discord is down.** Sessions, answers, choices, stop, merge, close, settings and schedules all work while Discord can't be reached: at the start, halfway and after a restart. What the app sends reaches its session at once.
 - **Discord gets its copy later**, in order, once and without a ping. Before it posts one the bot looks whether it is there already. What is older than a week, or whose thread is gone, stays out.
