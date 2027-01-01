@@ -9,15 +9,36 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
+from collections.abc import Awaitable, Callable, Coroutine
+
+import discord
 
 from bot import config, way_back
-from bot.discord import channels
+from bot.discord import channels, reach
+from bot.engine import owner_words
 
 log = logging.getLogger(__name__)
 
 
 # A start that Discord or the network got in the way of is tried again after this.
 _READY_RETRY_SECS = 30
+# What starts by itself waits this long for the clean-up of old worktrees.
+_CLEANUP_SECS = 120.0
+_BEAT_SECS = 5.0
+_BEAT_POLL_SECS = 0.05
+
+
+async def _once_there(what: str, work: Callable[[], Awaitable[object]]) -> None:
+    """Does *work* when Discord is there, and from the top when it goes away halfway."""
+    while True:
+        await reach.wait_there()
+        try:
+            await work()
+            return
+        except reach.DiscordAway:
+            log.info("%s: Discord went away, again when it is back", what)
+            await asyncio.sleep(_READY_RETRY_SECS)
 
 
 class StartupMixin:
@@ -45,11 +66,30 @@ class StartupMixin:
             log.warning("Usage limit notifier disabled: DISCORD_USER_ID not set in .env")
             self._notifier_warning_logged = True
 
+    async def _gateway_answers(self) -> bool:
+        """One heartbeat there and back. A line that broke a moment ago still looks
+        open, and what was typed before the answer has come in with it."""
+        beat = self.ws._keep_alive
+        before = beat._last_ack
+        await self.ws.send_heartbeat(beat.beat())
+        for _ in range(int(_BEAT_SECS / _BEAT_POLL_SECS)):
+            await asyncio.sleep(_BEAT_POLL_SECS)
+            if beat._last_ack != before:
+                return True
+        return False
+
+    async def on_resumed(self) -> None:
+        owner_words.note_resumed()
+
     async def on_connect(self) -> None:
+        reach.logged_in(True)
+        owner_words.note_new_session()
         if not self._ready_event.is_set():
             way_back.outside("")
 
     async def on_disconnect(self) -> None:
+        reach.gateway_lost()
+        owner_words.note_lost()
         if not self._ready_event.is_set():
             way_back.outside("no connection to Discord")
 
@@ -61,11 +101,15 @@ class StartupMixin:
         """
         while True:
             try:
-                return await self._get_ready()
+                await self._get_ready()
+                owner_words.note_listening(self._gateway_answers)
+                return
             except Exception as exc:
-                if self._ready_event.is_set() or not way_back.active():
+                if self._ready_event.is_set():
                     raise
                 if not way_back.is_outside(exc):
+                    if not way_back.active():
+                        raise
                     log.exception("The bot cannot get ready")
                     self._start_failed.set()
                     return
@@ -97,7 +141,6 @@ class StartupMixin:
                 self._forums.category_id = category.id
                 lobby = await channels.ensure_lobby(category)
                 self._lobby_channel_id = lobby.id
-                self._messenger = None
                 log.info("Auto-provisioned category=%s lobby=%s", category.id, lobby.id)
 
                 # Ping owner in new Ark so it appears in their sidebar
@@ -110,8 +153,7 @@ class StartupMixin:
                             delete_after=60,
                         )
 
-        # Load and reconcile forum mapping
-        self._forums.load_forum_map()
+        # The map itself was loaded when the bot was made, and may have changed since.
         await self._forums.reconcile_forums()
 
         # Granted users' forums predate some permissions (message history
@@ -150,12 +192,17 @@ class StartupMixin:
 
         self._ready_event.set()
 
+        if not getattr(self, '_commands_synced', False):
+            self._commands_synced = True
+            asyncio.create_task(self._sync_commands())
+
         # Holds the last process died with. Once: on_ready fires on every
         # reconnect, and this one's live holds have markers too.
         if not getattr(self, '_leftover_holds_checked', False):
             self._leftover_holds_checked = True
             from bot.discord import secret_door
-            asyncio.create_task(secret_door.notify_leftover_holds(self))
+            asyncio.create_task(secret_door.notify_leftover_holds(
+                self, getattr(self, '_leftover_holds', None)))
 
         # Start monitor service if there are enabled monitors
         if not self._monitor_started:
@@ -174,6 +221,22 @@ class StartupMixin:
         # the first dashboard render always has cached usage data)
         asyncio.create_task(self._warmup_then_refresh_lobby())
 
+        # Periodic dashboard refresh (keeps usage data current)
+        # Guard: on_ready fires on every reconnect, so don't create duplicates
+        existing = getattr(self, '_periodic_refresh_task', None)
+        if not existing or existing.done():
+            from bot.discord.dashboard import start_periodic_refresh
+            self._periodic_refresh_task = asyncio.create_task(
+                start_periodic_refresh(self._dashboard)
+            )
+
+        self._start_usage_notifier()
+
+        # Nothing on a real start: bot/app.py did this before it connected.
+        self.start_local()
+
+    def start_local(self) -> None:
+        """The start's work that needs no Discord. Each part once per process."""
         # A change to something on the "Needs you" list that is not a turn (a
         # key request, a held merge, a peer card) asks the refresher for a
         # pass. Safe from a worker thread: it hops back onto this loop.
@@ -189,17 +252,6 @@ class StartupMixin:
             else:
                 refresher.request()
         waiting.set_listener(_waiting_changed)
-
-        # Periodic dashboard refresh (keeps usage data current)
-        # Guard: on_ready fires on every reconnect — don't create duplicates
-        existing = getattr(self, '_periodic_refresh_task', None)
-        if not existing or existing.done():
-            from bot.discord.dashboard import start_periodic_refresh
-            self._periodic_refresh_task = asyncio.create_task(
-                start_periodic_refresh(self._dashboard)
-            )
-
-        self._start_usage_notifier()
 
         # Usage-queue startup drain + periodic replay loop.  Startup drain
         # runs first and awaits completion so the periodic loop cannot race
@@ -225,8 +277,30 @@ class StartupMixin:
                 self._pending_image_sweep_loop()
             )
 
-        # Clean up stale worktrees/branches from interrupted autopilot chains
-        asyncio.create_task(self._startup_worktree_cleanup())
+        # Clean up stale worktrees/branches from interrupted autopilot chains. Never
+        # again at a reconnect, which comes in the middle of work.
+        if getattr(self, '_cleanup_task', None) is None:
+            self._cleanup_task = asyncio.create_task(self._startup_worktree_cleanup())
+            self._cleanup_until = time.monotonic() + _CLEANUP_SECS
+
+    def cleaning_up(self) -> bool:
+        """What starts by itself waits for the clean-up, which looks at the branches
+        nobody works on. Not for ever: a repo on a slow disk is no reason to stop."""
+        return not self._cleanup_task.done() and time.monotonic() < self._cleanup_until
+
+    async def _sync_commands(self) -> None:
+        """Tell Discord which slash commands there are."""
+        guild = discord.Object(id=self._guild_id)
+        self.tree.copy_global_to(guild=guild)
+        try:
+            await _once_there("The slash commands", lambda: self.tree.sync(guild=guild))
+            log.info("Synced slash commands to guild %s", self._guild_id)
+        except Exception:
+            log.exception("The slash commands could not be synced")
+
+    async def _cleanup_lobby_when_there(self) -> None:
+        """Tidy The Ark, again from the top when Discord goes away halfway."""
+        await _once_there("Tidying The Ark", self._cleanup_lobby)
 
     async def _follow_pinned_threads(self) -> None:
         try:
@@ -262,7 +336,7 @@ class StartupMixin:
                     ev.status, ev.detail,
                 )
             if events:
-                await self._surface_recovery_events(events)
+                await self._tell(self._surface_recovery_events(events))
             messages = await self._runner.cleanup_stale_worktrees(
                 self._store, repos,
             )
@@ -284,9 +358,16 @@ class StartupMixin:
                     ev.commit_sha, ev.bumped_version, ev.detail,
                 )
             if release_events:
-                await self._surface_release_recovery_events(release_events)
+                await self._tell(self._surface_release_recovery_events(release_events))
         except Exception:
             log.warning("Startup worktree cleanup failed", exc_info=True)
+
+    async def _tell(self, telling: Coroutine) -> None:
+        """Now, or in the background once Discord is there."""
+        if reach.there():
+            await telling
+        else:
+            reach.when_there(telling)
 
     async def _surface_recovery_events(self, events) -> None:
         """Post a one-line notice into each recovery event's thread.

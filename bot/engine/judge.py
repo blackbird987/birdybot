@@ -25,7 +25,7 @@ from pathlib import Path
 from bot import config
 from bot.claude.sandbox import GIT_SAFE, stamp_guest as sandbox_stamp_guest
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType
-from bot.engine import cmd_state, lifecycle, step_parse
+from bot.engine import cmd_state, lifecycle, owner_words, step_parse
 from bot.engine.commit_calls import LOG_FORMAT, match_commits, parse_log, read_commit_calls
 from bot.engine.sessions import find_session_file
 from bot.engine.step_policy import resolve_spawn_model
@@ -336,7 +336,7 @@ async def _judge_branch(
     """Run one judgement of a chain's work. Never raises: failing here must hold."""
     commits: list[str] = []
     try:
-        owner = await ctx.messenger.owner_messages(ctx.channel_id)
+        owner = await owner_words.read(ctx.messenger, ctx.channel_id)
         if not owner:
             return _could_not_check("the owner's messages in this thread could not be read"), None, commits
         diff, commits, notes = await _branch_diff(inst)
@@ -556,7 +556,7 @@ async def _judge_idle_thread(
         await _report_idle(ctx, verdict)
         return verdict
 
-    owner = await ctx.messenger.owner_messages(ctx.channel_id)
+    owner = await owner_words.read(ctx.messenger, ctx.channel_id)
     diff = await _commit_diffs(repo_path, new_commits)
     if not owner or not diff:
         verdict = _could_not_check("the owner's messages or the commits' diff could not be read")

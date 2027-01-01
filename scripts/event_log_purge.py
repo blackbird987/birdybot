@@ -73,7 +73,7 @@ DONE, DECLINED, REFUSED, LEFT_OVER = 0, 1, 2, 3
 
 # What stays of an event's data: how things hang together, never what was said.
 KEPT_KEYS = frozenset({
-    "message_ids", "removed", "in_place", "delivered", "unchanged", "error", "fallback",
+    "message_ids", "removed", "in_place", "delivered", "late", "unchanged", "error", "fallback",
     "silent", "state", "status", "shape", "origin", "prompt", "untrusted", "unattributed",
     "test_webhook", "stale", "text_unchanged", "dropped", "events", "count", "purged",
 })

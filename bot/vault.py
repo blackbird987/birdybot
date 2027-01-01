@@ -513,9 +513,12 @@ def pop_request(token: str) -> dict | None:
     return req
 
 
-def add_hold_marker(channel_id: str, hold_msg_id: str, *, from_app: bool = False) -> None:
-    """Note that a held message exists. Ids only: the text stays in memory."""
+def add_hold_marker(channel_id: str, hold_msg_id: str, *, from_app: bool = False, hold: str = "") -> None:
+    """Note that a held message exists. Ids only: the text stays in memory. ``hold``
+    names one whose question is not in Discord."""
     marker: dict = {"channel_id": channel_id, "hold_msg_id": hold_msg_id}
+    if hold:
+        marker["hold"] = hold
     if from_app:
         marker["from_app"] = True
     with _lock:
@@ -524,13 +527,14 @@ def add_hold_marker(channel_id: str, hold_msg_id: str, *, from_app: bool = False
         _write_unlocked(data)
 
 
-def remove_hold_marker(hold_msg_id: str) -> None:
+def remove_hold_marker(hold_msg_id: str, *, hold: str = "") -> None:
     with _lock:
         try:
             data = _read_unlocked()
         except VaultUnavailable:
             return
-        kept = [m for m in data["hold_markers"] if m.get("hold_msg_id") != hold_msg_id]
+        kept = [m for m in data["hold_markers"]
+                if m.get("hold_msg_id") != hold_msg_id or m.get("hold", "") != hold]
         if len(kept) != len(data["hold_markers"]):
             data["hold_markers"] = kept
             _write_unlocked(data)

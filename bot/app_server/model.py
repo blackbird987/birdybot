@@ -561,7 +561,7 @@ class World:
     def _going_on(self, wanted: Callable[[str | None, str | None], bool]) -> dict:
         """``ActiveSessions`` without its families. ``wanted`` gets repo and thread."""
         return {
-            "generated_at": self.now,
+            "generated_at": self.now, "discord_away_since": self._cap.desk.discord_away_since,
             "waiting": [self._public_item(i, tid) for i, tid in self._items
                         if wanted(self._item_repo(i, tid), tid)],
             "running": [s for tid, s in self._live.items() if wanted(s["repo"], tid)],
@@ -758,6 +758,7 @@ class World:
             "thread": self._summary(tid), "events": page.events, "next_after": page.next_after,
             "has_more": page.has_more, "has_earlier": page.has_earlier, "latest_id": page.latest_id,
             "log_started_at": begun if begun is not None and created_at(tid) < begun else None,
+            "discord_away_since": self._cap.desk.discord_away_since,
             "live": self._live.get(tid), "resting": self._public_rest(rest) if rest else None,
             "item": self._public_item(item, tid) if item and tid not in self._live else None,
             "family": self._family(tid), "actions": self._actions(tid),

@@ -85,6 +85,9 @@ export function Outdated({ className }: { className?: string }) {
   );
 }
 
+/** Stuck to the bottom of the screen: it comes and goes without moving what you read. */
+export const AT_THE_BOTTOM = "sticky bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 mx-3 mt-3";
+
 /** What a page shows, or why it does not yet. `footer`: a bar at the bottom of the page says when it is outdated. */
 export function Content<T>({ loaded, footer = false, children }: {
   loaded: Loaded<T>;
@@ -98,10 +101,7 @@ export function Content<T>({ loaded, footer = false, children }: {
   return (
     <div className={late ? "ease-content" : undefined}>
       {children(loaded.value)}
-      {/* Last, and stuck to the bottom of the screen: it comes and goes without moving what you read. */}
-      {loaded.outdated && !footer && (
-        <Outdated className="sticky bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 mx-3 mt-3" />
-      )}
+      {loaded.outdated && !footer && <Outdated className={AT_THE_BOTTOM} />}
     </div>
   );
 }

@@ -72,6 +72,7 @@ KINDS: tuple[Kind, ...] = (
     Kind("monitor_level", "wrong", STATE, "A monitor sees a problem", "What it watches got worse."),
     Kind("not_delivered", "wrong", EVENT, "A report could not be delivered",
          "A session finished and its parent can't be reached."),
+    Kind("hold_dropped", "wrong", EVENT, "A held message is gone", "Send it again from the app."),
     Kind("out_of_memory", "wrong", EVENT, "The bot was stopped for memory", "It started again by itself."),
     Kind("log_finding", "wrong", EVENT, "Something in the bot's log needs a look", "The check of the log found it."),
     Kind("key_seen", "wrong", EVENT, "A stored key ended up in a transcript", "Replace it if that matters."),

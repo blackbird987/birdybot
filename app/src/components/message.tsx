@@ -6,6 +6,7 @@ import { onlySample } from "../lib/login";
 import { newId } from "../lib/outbox";
 import { Refused, whyNotSent } from "../lib/refused";
 import { cn } from "../lib/utils";
+import { LATE } from "./away";
 import { Gallery } from "./gallery";
 import { AnswerText, Markdown } from "./markdown";
 import { SaidRemarks } from "./remarks";
@@ -32,6 +33,7 @@ function flagsOf(item: ContentItem): { label: string; bad?: boolean }[] {
   if (!item.delivered) {
     flags.push({ label: item.sendError ? `Not delivered: ${item.sendError}` : "Not delivered", bad: true });
   }
+  if (item.late) flags.push({ label: LATE });
   if (item.edited) flags.push({ label: "Edited" });
   return flags;
 }

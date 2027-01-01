@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping
 import discord
 
 from bot import config, reboot_requests
-from bot.discord import channels
+from bot.discord import by_itself, channels
 from bot.discord.access import AccessResult, load_access_config
 from bot.discord import idle as idle_mod
 from bot.discord import spawn_colors, thread_names
@@ -699,7 +699,7 @@ class ThreadContextMixin:
         that never gets ready leaves it to the next one. It goes before the
         prompt is sent, so no later start can send it again.
         """
-        await self._wait_for_ready("dispatch_resume")
+        await by_itself.wait(self, "dispatch_resume")
 
         if announce:
             asyncio.create_task(self._send_temp_lobby_msg(announce, delay=10))

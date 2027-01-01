@@ -193,6 +193,18 @@ describe("messages", () => {
     expect(item).toMatchObject({ delivered: false, sendError: "Forbidden" });
   });
 
+  it("one that Discord gets later did arrive, and a copy of it is no news", () => {
+    const owed = { late: true, delivered: false } as const;
+    const wait = only(fold((add) => add(1, "result", "x", owed)));
+    expect(wait).toMatchObject({ type: "answer", delivered: true, late: true, sendError: null });
+    const there = only(fold((add, r) => {
+      add(3, "result", "x", owed);
+      add(2, "copied", "", { of: r.events[0]!.id, thread: "900000001", message_ids: [fakeId(71)] });
+      add(1, "edit", "y", {}, { msg: 71 });
+    }));
+    expect(there).toMatchObject({ type: "answer", body: "y", late: false });
+  });
+
   it("keeps an answer whole when Discord folds it", () => {
     const item = only(fold((add) => {
       add(3, "result", "whole", { buttons: [[{ label: "Full", data: "expand:1" }]] }, { msg: 1 });
@@ -333,6 +345,18 @@ describe("questions", () => {
     }));
     expect(isOpenQuestion(item)).toBe(false);
     expect(item).toMatchObject({ buttons: [{ label: "One" }, { label: "Two" }] });
+  });
+
+  it("is answered too when Discord never had it, and only that one", () => {
+    const late = { late: true, delivered: false } as const;
+    const items = fold((add) => {
+      add(9, "result", "Which?", { ...late, buttons: [choices("q-1", "One", "Two")] });
+      add(8, "buttons_removed", "", { prefix: "choice:q-1:" });
+      add(8, "tap", "", { callback: "choice:q-1:1", label: "Two" }, { actor: "owner" });
+      add(7, "result", "And now?", { ...late, buttons: [choices("q-12", "Three", "Four")] });
+    });
+    expect(items.map(isOpenQuestion)).toEqual([false, false, true]);
+    expect(items[0]).toMatchObject({ buttons: [{ label: "One", picked: false }, { label: "Two", picked: true }] });
   });
 
   it("asks nothing in a message that never arrived", () => {

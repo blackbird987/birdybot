@@ -211,6 +211,10 @@
     "usage_brake": "python scripts/test_usage_brake.py",
     "app_server": "python scripts/test_app_server.py",
     "page_walls": "python scripts/test_page_walls.py",
+    "discord_away": "python scripts/test_discord_away.py",
+    "reach": "python scripts/test_reach.py",
+    "app_away": "python scripts/test_app_away.py",
+    "owner_words": "python scripts/test_owner_words.py",
     "page_open_check": "python scripts/page_open_check.py --app-dir DIR (by hand, needs a browser and a build from scripts/app_build.py --out DIR)"
   },
 

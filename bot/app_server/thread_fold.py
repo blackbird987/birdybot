@@ -18,7 +18,7 @@ from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from bot.app_server.events import NOTHING_NEW, file_name
+from bot.app_server.events import COPIED, IS_COPY_IN, NOTHING_NEW, copy_in, file_name
 from bot.app_server.inbox import OldMessage, Who
 
 # What ``ThreadFold`` has to see, and nothing it can do without.
@@ -26,6 +26,14 @@ COLUMNS = ("id, ts, kind, actor, source, message_id, instance_id,"
            " CASE WHEN kind = 'progress' THEN '' ELSE body END, CASE WHEN kind = 'progress' THEN '' ELSE data END")
 SKIPPED = ("tap", "expand", "collapse", "suggested", "buttons_removed", "closed", "gap", "removed")
 WANTED = f"kind NOT IN ({', '.join(repr(kind) for kind in SKIPPED)})"
+
+
+def rows_of(conn: sqlite3.Connection, thread_id: str, after: int = 0) -> Iterator[Sequence[Any]]:
+    """What ``ThreadFold`` gets of a thread, in order."""
+    return conn.execute(
+        f"SELECT {COLUMNS} FROM events WHERE id > ? AND (thread_id = ? AND {WANTED} OR {IS_COPY_IN}) ORDER BY id",
+        (after, thread_id, copy_in(thread_id)))
+
 
 Kind = Literal["said", "answer", "note", "card", "files"]
 
@@ -131,6 +139,8 @@ class ThreadFold:
             return self._progress(event, ts, message_id, instance)
         elif kind == "edit":
             return self._edit(message_id, body, facts)
+        elif kind == COPIED:
+            return self._copied(facts)
         elif kind in ("changed", "cancelled"):
             return self._taken_back(kind, message_id, body, facts)
         elif kind == "delete":
@@ -209,6 +219,15 @@ class ThreadFold:
             item.parts[0] = body
         self.changed.add(item.event)
 
+    def _copied(self, facts: dict) -> None:
+        """Discord got it later. What is said about those messages is about this."""
+        item = self.items.get(facts.get("of") or 0)
+        if item is None or item.kind in ("run", "other"):
+            return
+        for message_id in _strings(facts.get("message_ids")):
+            self._link(item, message_id)
+        item.split = item.split or len(item.messages) > 1
+
     def _delete(self, message_id: str | None) -> None:
         item = self._target(message_id)
         if item is None or message_id is None:
@@ -228,7 +247,7 @@ class ThreadFold:
 def stands(conn: sqlite3.Connection, thread_id: str, event: int) -> bool:
     """Whether this event of this thread is on the screen now, as words of somebody."""
     fold = ThreadFold()
-    for row in conn.execute(f"SELECT {COLUMNS} FROM events WHERE thread_id = ? AND {WANTED} ORDER BY id", (thread_id,)):
+    for row in rows_of(conn, thread_id):
         fold.add(row)
     return fold.said(event) is not None
 

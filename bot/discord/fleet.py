@@ -45,7 +45,9 @@ import discord
 
 from bot import config, reboot_requests
 from bot.procutil import run_capture
+from bot.claude import road
 from bot.claude.types import Instance, InstanceStatus
+from bot.discord import reach
 from bot.engine import fresh_start, usage_brake
 from bot.engine.steps import MergeOutcome
 from bot.platform.base import ButtonSpec
@@ -551,6 +553,8 @@ async def release_held_verifies(bot: ClaudeBot) -> int:
     if not any(e.get("held") for e in _get_pending(store).values()):
         return 0
     if time.monotonic() - _last_held_release < config.COOLDOWN_RETRY_STAGGER_SECS:
+        return 0
+    if not reach.there() and not await road.is_open():
         return 0
     decision = await usage_brake.evaluate(store)
     # Read after the await: a new ship to a repo takes its set over.

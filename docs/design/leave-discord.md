@@ -508,7 +508,7 @@ Done when: 20 known sentences are found and open at the right place, and a purge
 
 ## Build 10. Pages a session makes
 
-Status: done in the build of 1 January 2027. The page that tries to get out gets nowhere, in the four browsers of this
+Status: built, and live since 1 January 2027 at 06:43 (v0.102.82). The page that tries to get out gets nowhere, in the four browsers of this
 machine. Not tried on a real phone.
 
 As built, where it differs:
@@ -547,6 +547,20 @@ works, this build stops there and that is written down as a finding.
 Done when: that page gets nowhere, on the phone's browser engine and on the desktop, and three real examples look right.
 
 ## Build 11. The app goes on when Discord is down
+
+Status: done in the build of 1 January 2027, all three points (`discord-away.md`). Counted on a scripted Discord with a real
+gateway: nothing lost, nothing double, no run held up. Not tried in a real outage.
+
+As built, where it differs:
+
+- **The owner's words come from the log only when it can prove that it has them all**, which a thread from before the last
+  restart never can: what was typed in Discord while the bot was off leaves no trace in the log.
+- **A new session, a branch session and a new project still need Discord**, because Discord makes their thread. The app says so and keeps
+  the words. Nothing of it is done later by itself.
+- **What starts by itself waits two minutes for Discord** and then goes ahead, when Claude can be reached.
+- Copies made later have no buttons and name files instead of carrying them.
+
+The plan, as it was:
 
 Discord stays a full copy. This makes the app independent of it at run time. Last, because it touches the start and the send
 path, and nothing else waits for it.

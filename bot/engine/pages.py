@@ -34,6 +34,7 @@ from bot.engine.waiting import one_line
 from bot.fsutil import open_contained
 from bot.pictures import kind_of
 from bot.platform.base import PageSpec
+from bot.platform.recording import went_out
 from bot.store import event_log, file_store
 from bot.textutil import DIRECTIVE_ARGS
 
@@ -121,7 +122,7 @@ async def _deliver(ctx: RequestContext, raw: str, kv: dict[str, str], inst: Inst
     except BaseException:
         await file_store.drop(kept)
         raise
-    if not posted:
+    if not went_out(posted):
         await file_store.drop(kept)
         return [Trouble(raw, "Discord posted nothing", PAGE.what)]
     log.info("/page: delivered one page to %s", ctx.channel_id)

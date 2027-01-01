@@ -984,6 +984,8 @@ class Api:
                 page = await self._older.page(tid, before)
         except NotThere:
             raise _no_place() from None
+        except NotSent as exc:
+            raise _no(exc) from None
         except Unreachable:
             raise Refused(503, "unavailable", "The bot can't read the older messages right now. Try again in a moment.") from None
         return _respond(request, await self._source.run(_json_answer, page, request.headers.get("If-None-Match", "")))

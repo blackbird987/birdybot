@@ -83,6 +83,9 @@ r.add(514, "inbound", "And glue.", { client_id: "glue" }, { actor: "owner", sour
 r.add(513, "changed", "Order twenty wicks.", { client_id: "wicks" }, { actor: "owner", msg: 2016 });
 r.add(512, "cancelled", "", { client_id: "glue" }, { actor: "owner", msg: 2017 });
 
+r.add(511, "message", "The glue is off the list.", { late: true, delivered: false });
+r.add(505, "copied", "", { of: r.events.at(-1)!.id, thread: ODD_THREAD, message_ids: ["900000000000002018"] });
+
 const last = r.events.at(-1)!;
 
 export const oddThread: ThreadResponse = {

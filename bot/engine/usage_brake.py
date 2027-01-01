@@ -24,6 +24,7 @@ from typing import Awaitable, Callable, Literal, NamedTuple
 from bot import config, replay_queue
 from bot.engine import notices, plan_usage
 from bot.platform.base import UNATTENDED_SOURCES, ButtonSpec
+from bot.platform.recording import only_now
 from bot.textutil import parse_iso_utc
 
 log = logging.getLogger(__name__)
@@ -273,15 +274,16 @@ async def post_hold_card(messenger, store, saved: dict, label: str) -> None:
     lifts = f" It lifts {_ts(d.lifts_at)}." if d.lifts_at else ""
     qid = saved["qid"]
     try:
-        message_id = await messenger.send_text(
-            str(saved["channel_id"]),
-            f"⏸ {label} is on hold: the weekly brake keeps the last "
-            f"{reserve_pct(store)}% of the week for you. It starts by itself when "
-            f"the brake lifts.{lifts}",
-            buttons=[[ButtonSpec("Run now", f"usage_run:{qid}"),
-                      ButtonSpec("Cancel", f"usage_cancel:{qid}")]],
-            silent=True,
-        )
+        with only_now():
+            message_id = await messenger.send_text(
+                str(saved["channel_id"]),
+                f"⏸ {label} is on hold: the weekly brake keeps the last "
+                f"{reserve_pct(store)}% of the week for you. It starts by itself when "
+                f"the brake lifts.{lifts}",
+                buttons=[[ButtonSpec("Run now", f"usage_run:{qid}"),
+                          ButtonSpec("Cancel", f"usage_cancel:{qid}")]],
+                silent=True,
+            )
         if message_id:
             replay_queue.set_message_id(qid, str(message_id))
     except Exception:

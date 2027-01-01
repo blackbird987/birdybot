@@ -28,10 +28,10 @@ from bot.discord import thread_names
 from bot.discord import access as access_mod
 from bot.discord.access import load_access_config
 from bot.discord.titles import is_limit_message_title, read_ai_title
-from bot.engine import fresh_start, owner_marks, repo_desc
+from bot.engine import fresh_start, owner_marks, owner_words, repo_desc
 from bot.engine import sessions as sessions_mod
 from bot.platform.base import RequestContext
-from bot.platform.recording import one_event, send_line
+from bot.platform.recording import goes_later, one_event, send_line
 from bot.platform.redact import redact_secrets
 from bot.textutil import parse_iso_utc, without_directives
 
@@ -71,6 +71,14 @@ REPAIR_TITLE_PACE_SECS = 1.0
 
 # For putting an old post back to sleep after a rename that did not go through.
 BACK_TO_SLEEP_SECS = 20
+
+# How much of a thread a briefing reads, by whether it is for a resumed session:
+# messages and bytes. That one reads more because its caps per message are wider
+# too. Discord gives at most 100 messages per call.
+_PRIME_LIMITS = {True: (100, 128 * 1024), False: (50, 64 * 1024)}
+# Ours and not quoted, so it stands outside the fences.
+PRIME_INCOMPLETE = ("(Discord could not be asked, so this comes from the bot's own record "
+                    "and may be incomplete.)")
 
 
 # --- Data structures ---
@@ -324,6 +332,7 @@ class ForumManager:
 
         self._forum_projects: dict[str, ForumProject] = {}
         self._forum_lock = asyncio.Lock()
+        self._gone_forum_ids: frozenset[str] = frozenset()   # found by the last reconcile
         self._thread_lock = asyncio.Lock()
         # In-memory set of user forum control room thread IDs (O(1) skip check)
         self._user_control_thread_ids: set[str] = set()
@@ -994,14 +1003,18 @@ class ForumManager:
         guild = self._client.get_guild(self._guild_id)
         if not guild or not self._category_id:
             return
+        if getattr(guild, "unavailable", False) is True:
+            log.warning("The server is not available, so its forums are not looked at")
+            return
         category = guild.get_channel(self._category_id)
         if not category or not isinstance(category, discord.CategoryChannel):
             return
 
-        valid_projects = self._validated_projects(guild, category)
-        # Publish reconciled mapping under lock so concurrent get_or_create
-        # callers don't see a half-replaced dict.
+        self._gone_forum_ids = await self._find_gone_forums(guild)
+        # Made and published under the lock, without an await between: the app can
+        # have added or changed a project since the map was loaded.
         async with self._forum_lock:
+            valid_projects = self._validated_projects(guild, category)
             if valid_projects != self._forum_projects:
                 self._forum_projects = valid_projects
                 self.save_forum_map()
@@ -1012,6 +1025,29 @@ class ForumManager:
         await self._migrate_archive_channels(guild)
         await self._ensure_user_posts()
 
+    async def _find_gone_forums(self, guild: discord.Guild) -> frozenset[str]:
+        """Mapped forums that Discord itself says do not exist.
+
+        One that is missing from the cache proves nothing, and dropping a project
+        takes its conversations out of every list.
+        """
+        gone = set()
+        for proj in list(self._forum_projects.values()):
+            fid = proj.forum_channel_id
+            if not fid or isinstance(guild.get_channel(int(fid)), discord.ForumChannel):
+                continue
+            try:
+                found = await self._client.fetch_channel(int(fid))
+            except discord.NotFound:
+                gone.add(fid)
+            except Exception as exc:
+                log.warning("Forum %s could not be looked up (%s), so it stays",
+                            fid, type(exc).__name__)
+            else:
+                if not isinstance(found, discord.ForumChannel):
+                    gone.add(fid)
+        return frozenset(gone)
+
     def _validated_projects(
         self, guild: discord.Guild, category: discord.CategoryChannel,
     ) -> dict[str, ForumProject]:
@@ -1019,11 +1055,7 @@ class ForumManager:
         found in the category (personal forums excepted)."""
         valid_projects: dict[str, ForumProject] = {}
         for repo_name, proj in self._forum_projects.items():
-            if not proj.forum_channel_id:
-                valid_projects[repo_name] = proj
-                continue
-            forum = guild.get_channel(int(proj.forum_channel_id))
-            if forum and isinstance(forum, discord.ForumChannel):
+            if proj.forum_channel_id not in self._gone_forum_ids:
                 valid_projects[repo_name] = proj
             else:
                 log.info("Removed stale forum mapping for repo %s (forum %s gone)", repo_name, proj.forum_channel_id)
@@ -2337,75 +2369,18 @@ class ForumManager:
         if info.session_id and self._store.get_autopilot_chain(info.session_id):
             return None
 
-        ch = await self._get_or_fetch(int(thread_id))
-        if ch is None:
-            return None
-        if not isinstance(ch, discord.Thread):
-            return None
-
-        # Bot/webhook role-assignment parity with on_message in bot.py: a test
-        # webhook's message is user-shaped (even though m.author.bot is True)
-        # only while test mode is armed. Unarmed, on_message ignored it, and
-        # quoting it as a prior user message would hand whoever holds the
-        # webhook's link the owner's voice in the next session's briefing.
-        trust_test_webhooks = webhook_gate.is_armed()
-        # The bot posted these for the owner, who sent them from the own app.
-        from_app = mirror.sent_from_app(self._store, thread_id)
-
-        def _is_user_msg(m: discord.Message) -> bool:
-            if str(m.id) in from_app:
-                return True
-            if trust_test_webhooks and webhook_gate.is_listed_test_webhook(m.webhook_id):
-                return True
-            if self._client.user and m.author.id == self._client.user.id:
-                return False
-            return not m.author.bot
-
-        # Resume mode reads more raw history because the per-msg/per-role
-        # caps below are also wider. Discord's per-call max is 100.
-        if mode == "resume":
-            HARD_BYTE_BUDGET = 128 * 1024
-            history_limit = 100
-        else:
-            HARD_BYTE_BUDGET = 64 * 1024
-            history_limit = 50
-        msgs: list[tuple[str, str]] = []
-        at: dict[str, int] = {}  # where each app message sits in ``msgs``
-        total_bytes = 0
+        note = ""
         try:
-            async for m in ch.history(limit=history_limit, oldest_first=False):
-                sent = from_app.get(str(m.id))
-                text = mirror.words(m.content or "") if sent else (m.content or "").strip()
-                if not text:
-                    continue
-                text = without_directives(text)
-                # History can predate the door, or quote a value back. Off the
-                # loop, since this runs for every message on the way to a prompt.
-                text = await asyncio.to_thread(_scrub_history, text)
-                if not text:
-                    continue
-                role = "user" if _is_user_msg(m) else "bot"
-                # What a new session is about is in its first prompt already.
-                # Here it would pass for a conversation that got lost.
-                if role == "bot" and text.startswith(mirror.ABOUT):
-                    continue
-                size = len(text.encode("utf-8"))
-                if total_bytes + size > HARD_BYTE_BUDGET:
-                    break
-                total_bytes += size
-                if sent in at:
-                    # An earlier piece of one long message: the loop runs
-                    # backwards, and all of it is one thing they said.
-                    msgs[at[sent]] = ("user", f"{text}\n{msgs[at[sent]][1]}")
-                    continue
-                if sent:
-                    at[sent] = len(msgs)
-                msgs.append((role, text))
-        except (discord.HTTPException, discord.Forbidden):
-            log.warning("Failed to read thread history for priming %s", thread_id, exc_info=True)
+            if goes_later(thread_id):
+                raise LookupError("Discord does not have all of it yet")
+            msgs = await self._prior_from_discord(thread_id, mode)
+        except Exception as exc:
+            # Discord can't be asked, and a session without any of it starts blank.
+            log.warning("Failed to read thread history for priming %s (%s)", thread_id, type(exc).__name__)
+            msgs, note = await self._prior_from_log(thread_id, mode)
+            use_cache = False  # the next one may find Discord back
+        if msgs is None:
             return None
-
-        msgs.reverse()  # chronological
 
         # Drop the most recent user message (the one being processed now) and
         # any bot messages that came after it — notably the "Reconstructing
@@ -2443,6 +2418,8 @@ class ForumManager:
             return t.replace(nonce, "").replace("PRIOR-", "PRIOR_")
 
         parts: list[str] = [f"NONCE: {nonce}"]
+        if note:
+            parts.append(note)
         if info.topic:
             parts.append(
                 f"{fence_open} kind=thread_topic\n{_scrub(info.topic[:200])}\n{fence_close}"
@@ -2465,6 +2442,93 @@ class ForumManager:
             thread_id, mode, len(summary), len(last_user), len(last_bot),
         )
         return summary
+
+    async def _prior_from_log(self, thread_id: str, mode: str) -> tuple[list[tuple[str, str]] | None, str]:
+        """``_prior_from_discord`` out of the bot's own event log, and a sentence
+        for the briefing when that may not be all of it."""
+        found = await owner_words.last_turns(thread_id, _PRIME_LIMITS[mode == "resume"][0])
+        if found is None:
+            return None, ""
+        msgs: list[tuple[str, str]] = []
+        left = _PRIME_LIMITS[mode == "resume"][1]
+        for role, text in reversed(found[0]):
+            text = await asyncio.to_thread(_scrub_history, without_directives(text))
+            if not text or (role == "bot" and text.startswith(mirror.ABOUT)):
+                continue
+            left -= len(text.encode("utf-8"))
+            if left < 0:
+                break
+            msgs.append((role, text))
+        return msgs[::-1], "" if found[1] else PRIME_INCOMPLETE
+
+    async def _prior_from_discord(self, thread_id: str, mode: str) -> list[tuple[str, str]] | None:
+        """The newest messages of a thread as (role, text), oldest first. None when
+        the thread is gone or not ours to read; raises when Discord can't be asked."""
+        ch = await self._get_or_fetch(int(thread_id))
+        if ch is None:
+            return None
+        if not isinstance(ch, discord.Thread):
+            return None
+
+        # Bot/webhook role-assignment parity with on_message in bot.py: a test
+        # webhook's message is user-shaped (even though m.author.bot is True)
+        # only while test mode is armed. Unarmed, on_message ignored it, and
+        # quoting it as a prior user message would hand whoever holds the
+        # webhook's link the owner's voice in the next session's briefing.
+        trust_test_webhooks = webhook_gate.is_armed()
+        # The bot posted these for the owner, who sent them from the own app.
+        from_app = mirror.sent_from_app(self._store, thread_id)
+
+        def _is_user_msg(m: discord.Message) -> bool:
+            if str(m.id) in from_app:
+                return True
+            if trust_test_webhooks and webhook_gate.is_listed_test_webhook(m.webhook_id):
+                return True
+            if self._client.user and m.author.id == self._client.user.id:
+                return False
+            return not m.author.bot
+
+        history_limit, byte_budget = _PRIME_LIMITS[mode == "resume"]
+        msgs: list[tuple[str, str]] = []
+        at: dict[str, int] = {}  # where each app message sits in ``msgs``
+        total_bytes = 0
+        try:
+            async for m in ch.history(limit=history_limit, oldest_first=False):
+                sent = from_app.get(str(m.id))
+                text = mirror.words(m.content or "") if sent else (m.content or "").strip()
+                if not text:
+                    continue
+                text = without_directives(text)
+                # History can predate the door, or quote a value back. Off the
+                # loop, since this runs for every message on the way to a prompt.
+                text = await asyncio.to_thread(_scrub_history, text)
+                if not text:
+                    continue
+                role = "user" if _is_user_msg(m) else "bot"
+                # What a new session is about is in its first prompt already.
+                # Here it would pass for a conversation that got lost.
+                if role == "bot" and text.startswith(mirror.ABOUT):
+                    continue
+                size = len(text.encode("utf-8"))
+                if total_bytes + size > byte_budget:
+                    break
+                total_bytes += size
+                if sent in at:
+                    # An earlier piece of one long message: the loop runs
+                    # backwards, and all of it is one thing they said.
+                    msgs[at[sent]] = ("user", f"{text}\n{msgs[at[sent]][1]}")
+                    continue
+                if sent:
+                    at[sent] = len(msgs)
+                msgs.append((role, text))
+        except discord.DiscordServerError:
+            raise
+        except discord.HTTPException:
+            log.warning("Failed to read thread history for priming %s", thread_id, exc_info=True)
+            return None
+
+        msgs.reverse()  # chronological
+        return msgs
 
     def persist_ctx_settings(self, ctx: RequestContext) -> None:
         """Write what the turn changed of its settings back to its thread."""

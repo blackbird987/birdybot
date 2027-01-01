@@ -51,6 +51,11 @@ _READ_ENDINGS = frozenset({
 })
 _COLUMNS = "id, ts, thread_id, kind, actor, source, message_id, instance_id, body, data"
 
+# A copy that Discord got later, or never will (bot/discord/late_copies.py). Like a
+# ``gap`` it has no thread of its own, and it says in its data which one it is about.
+COPIED = "copied"
+IS_COPY_IN = f"thread_id = '' AND kind = '{COPIED}' AND instr(data, ?) > 0"
+
 # They change or say more about something that is there already.
 _ABOUT = ("edit", "delete", "changed", "cancelled", "tap", "buttons_removed", "expand", "collapse", NOTHING_NEW)
 
@@ -149,6 +154,11 @@ def file_name(path: Any) -> str:
     return PureWindowsPath(PurePosixPath(str(path)).name).name
 
 
+def copy_in(thread_id: str) -> str:
+    """What ``IS_COPY_IN`` looks for: the thread as the log writes it down."""
+    return json.dumps({"thread": thread_id})[1:-1]
+
+
 def _again(value: Any) -> Any:
     """Redacted once more: a key that was stored later is hidden here too."""
     if isinstance(value, str):
@@ -214,7 +224,7 @@ def _files(facts: dict, shown: list[dict], message_id: str | None) -> list[dict]
         info = {k: v for k, v in file.items() if k not in ("open", "scripts")} | {"name": name}
         if (copy or {}).get("kind") == "page":
             # One that did not get out is not there either: its copy was dropped.
-            if facts.get("delivered") is not False:
+            if facts.get("delivered") is not False or facts.get("late") is True:
                 info["open"] = "page"
         elif at not in seen and (copy or message_id):
             reads = PurePosixPath(name.lower()).suffix in _READ_ENDINGS and (copy or {}).get("kind") != "bin"
@@ -238,6 +248,9 @@ def public_event(row: tuple) -> dict:
     if kind == "file" and isinstance(facts.get("files"), list):
         facts["files"] = _files(facts, shown, message_id)
     facts.pop("copies", None)
+    # What Discord still gets, as it goes out there. The app has the words already.
+    if facts.pop("owed", None) is not None:
+        facts.pop("not_here", None)
     return {
         "id": id_, "ts": ts, "thread_id": thread_id, "kind": kind, "actor": actor,
         "source": source, "message_id": message_id, "instance_id": instance_id,
@@ -434,22 +447,32 @@ class EventReader:
                 low = rows[0][0] if rows else high + 1
                 next_after = latest
             holes = conn.execute(
-                f"SELECT {_COLUMNS} FROM events WHERE thread_id = '' AND kind IN ('gap', 'removed')"
-                " AND id BETWEEN ? AND ? ORDER BY id", (low, high)).fetchall()
+                f"SELECT {_COLUMNS} FROM events WHERE id BETWEEN ? AND ?"
+                f" AND (thread_id = '' AND kind IN ('gap', 'removed') OR {IS_COPY_IN}) ORDER BY id",
+                (low, high, copy_in(thread_id))).fetchall()
             later = _later(conn, thread_id, rows, high) if apart or around is not None else []
         # The filter runs on hundreds of texts, so not inside the transaction.
         events = [public_event(row) for row in sorted(rows + holes)]
         return Page(events, next_after, has_more, has_earlier, latest, [public_event(row) for row in later])
 
 
+def _asked_by(facts: dict) -> str | None:
+    """The run whose choices this tap or removed row is about: what a question goes by
+    that Discord did not have yet."""
+    name, _, rest = str(facts.get("callback") or facts.get("prefix") or "").partition(":")
+    return rest.partition(":")[0] if name == "choice" else None
+
+
 def _later(conn: sqlite3.Connection, thread_id: str, rows: list[Any], high: int) -> list[Any]:
     """The events after ``high`` that are about something in these rows. Without them
     a text would stand there that was taken back, and an old question would look open."""
-    runs, clients, texts, cards = set(), set(), set(), set()
-    for _, _, _, kind, _, _, message_id, instance_id, _, data in rows:
+    runs, clients, texts, cards, late = set(), set(), set(), set(), set()
+    for id_, _, _, kind, _, _, message_id, instance_id, _, data in rows:
         facts = _json(data)
         more = facts.get("message_ids")
-        ids = {str(id_) for id_ in (message_id, *(more if isinstance(more, list) else ())) if id_}
+        ids = {str(sent) for sent in (message_id, *(more if isinstance(more, list) else ())) if sent}
+        if facts.get("late"):
+            late.add(id_)
         if kind == "progress":
             cards |= ids
         elif kind in _SENT:
@@ -459,11 +482,19 @@ def _later(conn: sqlite3.Connection, thread_id: str, rows: list[Any], high: int)
         if instance_id:
             runs.add(instance_id)
     wanted: list[int] = []
+    for id_, data in conn.execute(f"SELECT id, data FROM events WHERE {IS_COPY_IN} AND id > ? ORDER BY id",
+                                  (copy_in(thread_id), high)) if late else ():
+        facts = _json(data)
+        if facts.get("of") in late:
+            wanted.append(id_)
+            # What is said about it from here on goes by the messages it got.
+            texts.update(map(str, facts.get("message_ids") or ()))
     # How a run went on: only its last word, because there are many.
     last: dict[str, int] = {}
     for id_, kind, message_id, instance_id, data in conn.execute(
             "SELECT id, kind, message_id, instance_id,"
-            " CASE WHEN kind IN ('changed', 'cancelled', 'nothing_new') THEN data END FROM events"
+            " CASE WHEN kind IN ('changed', 'cancelled', 'nothing_new') OR message_id IS NULL AND kind IN ('tap', 'buttons_removed')"
+            " THEN data END FROM events"
             f" WHERE thread_id = ? AND id > ? AND kind IN ('progress', {','.join('?' * len(_ABOUT))}) ORDER BY id",
             (thread_id, high, *_ABOUT)):
         if kind == "progress":
@@ -474,7 +505,8 @@ def _later(conn: sqlite3.Connection, thread_id: str, rows: list[Any], high: int)
         elif data:
             facts = _json(data)
             if facts.get("client_id") in clients or (
-                    kind == NOTHING_NEW and runs.intersection(map(str, facts.get("runs") or ()))):
+                    kind == NOTHING_NEW and runs.intersection(map(str, facts.get("runs") or ()))) or (
+                    _asked_by(facts) in runs):
                 wanted.append(id_)
     wanted = sorted({*wanted, *last.values()})
     found: list[Any] = []

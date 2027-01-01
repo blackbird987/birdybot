@@ -957,6 +957,13 @@
             "$ref": "#/definitions/Outcome"
           },
           "description": "The last ones of a quarter of an hour, newest first."
+        },
+        "discord_away_since": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Since when Discord can't be reached, once that takes a minute. An older bot doesn't say."
         }
       },
       "required": [
@@ -1018,6 +1025,13 @@
             "$ref": "#/definitions/Outcome"
           },
           "description": "The last ones of a quarter of an hour, newest first."
+        },
+        "discord_away_since": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Since when Discord can't be reached, once that takes a minute. An older bot doesn't say."
         },
         "inbox": {
           "type": "number",
@@ -1423,6 +1437,13 @@
             "$ref": "#/definitions/Outcome"
           },
           "description": "The last ones of a quarter of an hour, newest first."
+        },
+        "discord_away_since": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Since when Discord can't be reached, once that takes a minute. An older bot doesn't say."
         },
         "repo": {
           "$ref": "#/definitions/RepoSummary"
@@ -2116,6 +2137,13 @@
           ],
           "description": "When recording started, if this thread began before that. Null when the log has the whole thread."
         },
+        "discord_away_since": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "As in `ActiveSessions`."
+        },
         "live": {
           "anyOf": [
             {
@@ -2327,6 +2355,9 @@
           "$ref": "#/definitions/GapEvent"
         },
         {
+          "$ref": "#/definitions/CopiedEvent"
+        },
+        {
           "$ref": "#/definitions/RemovedEvent"
         },
         {
@@ -2447,6 +2478,11 @@
                 "type": "string"
               },
               "description": "The messages that show it in Discord, when there is more than one or it came from the app."
+            },
+            "late": {
+              "type": "boolean",
+              "const": true,
+              "description": "As in `SendData`. The session got it all the same."
             },
             "suggested": {
               "type": "string",
@@ -2738,6 +2774,11 @@
               "const": false,
               "description": "Only ever false: a send raised, or came back without an id."
             },
+            "late": {
+              "type": "boolean",
+              "const": true,
+              "description": "Discord could not be reached, and gets this later: a `copied` event says when. It is not a failed send, whatever `delivered` says."
+            },
             "error": {
               "type": "string",
               "description": "Type name of what a send raised."
@@ -2871,6 +2912,11 @@
               "type": "boolean",
               "const": false,
               "description": "Only ever false: a send raised, or came back without an id."
+            },
+            "late": {
+              "type": "boolean",
+              "const": true,
+              "description": "Discord could not be reached, and gets this later: a `copied` event says when. It is not a failed send, whatever `delivered` says."
             },
             "error": {
               "type": "string",
@@ -3011,6 +3057,11 @@
               "const": false,
               "description": "Only ever false: a send raised, or came back without an id."
             },
+            "late": {
+              "type": "boolean",
+              "const": true,
+              "description": "Discord could not be reached, and gets this later: a `copied` event says when. It is not a failed send, whatever `delivered` says."
+            },
             "error": {
               "type": "string",
               "description": "Type name of what a send raised."
@@ -3139,6 +3190,11 @@
               "type": "boolean",
               "const": false,
               "description": "Only ever false: a send raised, or came back without an id."
+            },
+            "late": {
+              "type": "boolean",
+              "const": true,
+              "description": "Discord could not be reached, and gets this later: a `copied` event says when. It is not a failed send, whatever `delivered` says."
             },
             "error": {
               "type": "string",
@@ -3280,6 +3336,11 @@
               "type": "boolean",
               "const": false,
               "description": "Only ever false: a send raised, or came back without an id."
+            },
+            "late": {
+              "type": "boolean",
+              "const": true,
+              "description": "Discord could not be reached, and gets this later: a `copied` event says when. It is not a failed send, whatever `delivered` says."
             },
             "error": {
               "type": "string",
@@ -3575,7 +3636,7 @@
         "data"
       ],
       "additionalProperties": false,
-      "description": "Button rows whose callback starts with `prefix` went away."
+      "description": "Button rows whose callback starts with `prefix` went away. Without a `message_id` they are the choices of a question that Discord does not have yet."
     },
     "ClosedEvent": {
       "type": "object",
@@ -3720,6 +3781,11 @@
               "const": false,
               "description": "Only ever false: a send raised, or came back without an id."
             },
+            "late": {
+              "type": "boolean",
+              "const": true,
+              "description": "Discord could not be reached, and gets this later: a `copied` event says when. It is not a failed send, whatever `delivered` says."
+            },
             "error": {
               "type": "string",
               "description": "Type name of what a send raised."
@@ -3835,6 +3901,11 @@
               "type": "boolean",
               "const": false,
               "description": "Only ever false: a send raised, or came back without an id."
+            },
+            "late": {
+              "type": "boolean",
+              "const": true,
+              "description": "Discord could not be reached, and gets this later: a `copied` event says when. It is not a failed send, whatever `delivered` says."
             },
             "error": {
               "type": "string",
@@ -3952,6 +4023,11 @@
               "const": false,
               "description": "Only ever false: a send raised, or came back without an id."
             },
+            "late": {
+              "type": "boolean",
+              "const": true,
+              "description": "Discord could not be reached, and gets this later: a `copied` event says when. It is not a failed send, whatever `delivered` says."
+            },
             "error": {
               "type": "string",
               "description": "Type name of what a send raised."
@@ -4058,6 +4134,11 @@
               "type": "boolean",
               "const": false,
               "description": "Only ever false: a send raised, or came back without an id."
+            },
+            "late": {
+              "type": "boolean",
+              "const": true,
+              "description": "Discord could not be reached, and gets this later: a `copied` event says when. It is not a failed send, whatever `delivered` says."
             },
             "error": {
               "type": "string",
@@ -4171,6 +4252,98 @@
       ],
       "additionalProperties": false,
       "description": "`dropped` events are missing here. The log has no thread for it, so `thread_id` is empty, and the server puts it on every thread page whose id range it falls in."
+    },
+    "CopiedEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "copied"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "purged": {
+              "type": "boolean",
+              "const": true,
+              "description": "The text was taken out of the log by hand, because it held a key. The body is empty, and of `data` only what holds the thread together is left: a key these types call required can be missing, so look at this one first."
+            },
+            "of": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "thread": {
+              "type": "string"
+            },
+            "message_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The messages that show it in Discord."
+            },
+            "given_up": {
+              "type": "string",
+              "description": "Why it stays out of Discord."
+            }
+          },
+          "required": [
+            "of",
+            "thread"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "Discord got event `of` later, because it could not be reached at the time, or it never will. `thread_id` is empty, like for a `gap`, and it is on the pages of the thread it is about. It is no news: `of` had all its words."
     },
     "RemovedEvent": {
       "type": "object",
@@ -7870,6 +8043,11 @@
           "const": false,
           "description": "Only ever false: a send raised, or came back without an id."
         },
+        "late": {
+          "type": "boolean",
+          "const": true,
+          "description": "Discord could not be reached, and gets this later: a `copied` event says when. It is not a failed send, whatever `delivered` says."
+        },
         "error": {
           "type": "string",
           "description": "Type name of what a send raised."
@@ -7939,6 +8117,7 @@
         "list",
         "history_loaded",
         "gap",
+        "copied",
         "removed",
         "nothing_new",
         "suggested",

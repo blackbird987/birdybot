@@ -17,7 +17,7 @@ from collections.abc import Awaitable, Callable
 from functools import partial
 
 from bot.app_server.events import Begin
-from bot.app_server.inbox import Inbox, OldMessage, OldPage, OldPlace
+from bot.app_server.inbox import Inbox, NotSent, OldMessage, OldPage, OldPlace
 from bot.app_server.model import DISCORD_EPOCH_MS
 from bot.app_server.source import Source
 from bot.store import older_store
@@ -142,6 +142,8 @@ class Older:
         async with self._few:
             try:
                 return await asyncio.wait_for(ask(), READ_SECS)
+            except NotSent:     # it knows why, in words for the owner
+                raise
             except Exception as exc:
                 log.warning("App: an old conversation could not be read (%s)", type(exc).__name__)
                 raise Unreachable from None

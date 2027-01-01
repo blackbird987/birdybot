@@ -19,6 +19,11 @@ export interface SendData {
   message_ids?: string[];
   /** Only ever false: a send raised, or came back without an id. */
   delivered?: false;
+  /**
+   * Discord could not be reached, and gets this later: a `copied` event says when.
+   * It is not a failed send, whatever `delivered` says.
+   */
+  late?: true;
   /** Type name of what a send raised. */
   error?: string;
   silent?: boolean;
@@ -107,6 +112,8 @@ export type InboundEvent = EventBase<
     client_id?: string;
     /** The messages that show it in Discord, when there is more than one or it came from the app. */
     message_ids?: string[];
+    /** As in `SendData`. The session got it all the same. */
+    late?: true;
     /** The answer before it had a suggested reply. What the owner did with it. */
     suggested?: "as_it_was" | "changed" | "not";
     /**
@@ -228,7 +235,10 @@ export type EditEvent = EventBase<
 
 export type DeleteEvent = EventBase<"delete", Acted>;
 
-/** Button rows whose callback starts with `prefix` went away. */
+/**
+ * Button rows whose callback starts with `prefix` went away. Without a `message_id`
+ * they are the choices of a question that Discord does not have yet.
+ */
 export type ButtonsRemovedEvent = EventBase<"buttons_removed", Acted & { prefix: string }>;
 
 /** The bot closed the thread. */
@@ -264,6 +274,27 @@ export type HistoryLoadedEvent = EventBase<
  * range it falls in.
  */
 export type GapEvent = EventBase<"gap", { dropped: number }>;
+
+/**
+ * Discord got event `of` later, because it could not be reached at the time, or
+ * it never will. `thread_id` is empty, like for a `gap`, and it is on the pages
+ * of the thread it is about. It is no news: `of` had all its words.
+ */
+export type CopiedEvent = EventBase<
+  "copied",
+  {
+    /**
+     * @asType integer
+     * @minimum 1
+     */
+    of: number;
+    thread: string;
+    /** The messages that show it in Discord. */
+    message_ids?: string[];
+    /** Why it stays out of Discord. */
+    given_up?: string;
+  }
+>;
 
 /**
  * Someone took the text of `count` older events out of the log. `thread_id` is
@@ -323,6 +354,7 @@ export type KnownEvent =
   | ListEvent
   | HistoryLoadedEvent
   | GapEvent
+  | CopiedEvent
   | RemovedEvent
   | NothingNewEvent
   | SuggestedEvent
@@ -358,6 +390,7 @@ const KNOWN_KINDS = {
   list: true,
   history_loaded: true,
   gap: true,
+  copied: true,
   removed: true,
   nothing_new: true,
   suggested: true,

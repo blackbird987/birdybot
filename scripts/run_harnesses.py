@@ -1,4 +1,4 @@
-"""Run every standalone harness in scripts/, in two lanes.
+"""Run every standalone harness in scripts/, in three lanes.
 
 Usage::
 
@@ -12,14 +12,15 @@ What it runs: ``scripts/test_*.py``, ``scripts/verify_*.py`` and
 point: ``.claude/test.json`` is a hand-kept list and ten harnesses had fallen
 off it, two of which had quietly rotted because nothing ran them.
 
-Never more than two at a time. The machine is memory-bound and several
+Never more than two that work at a time. The machine is memory-bound and several
 harnesses spawn subprocesses of their own, so everything runs one after
 another, except the few in ``BESIDE``: those run one after another in a second
 lane next to it. They are long ones, and in one lane they pushed the
 suite past the ten minutes the tests sensor allows on a busy machine. The two
-lanes should take about equally long. A harness belongs there only when it
-shares no file with another one and is not itself measuring memory or processor
-use.
+lanes should take about equally long. The third lane, ``WAITING``, is for the ones
+that do nearly nothing but wait for a clock, so a busy machine does not notice them.
+A harness belongs in one of these two only when it shares no file with another one
+and is not itself measuring memory or processor use.
 
 Each harness runs under the install's virtualenv python (the bot's own
 ``.venv``, found through ``procutil.install_root`` so a build worktree uses
@@ -73,11 +74,19 @@ BESIDE: dict[str, str] = {
     "test_app_build": "the app's type check and tests, minutes in Node.js",
     "test_cut_off": "mostly waits: 22 s for 6 seconds of work, all in its own folders",
     "test_cut_off_chains": "a minute, half of it waiting, all in its own folders",
-    "test_lifetime_cap": "almost only waits: 50 s for half a second of work",
     "test_limit_chains": "the longest one: whole chains with real git, all in its own folders",
+    "test_older_copy": "50 s, more than half of it waiting, all in its own folder",
     "test_page_walls": "two minutes of real browsers, one at a time, each in its own folder",
-    "test_runner_watchdog": "almost only waits: 40 s for half a second of work",
     "test_start_check": "real starts of a copy of the bot, one after another, all in its own folder",
+}
+
+# Harness file stem -> why it runs in the third lane. See the module docstring.
+WAITING: dict[str, str] = {
+    "test_discord_away": "75 s of outages on a few bots at a time, each in its own folder; 850 MB at most",
+    "test_lifetime_cap": "50 s for half a second of work",
+    "test_reach": "40 s for half a second of work",
+    "test_replay_points": "17 s for two seconds of work",
+    "test_runner_watchdog": "40 s for half a second of work",
 }
 
 # config attribute -> value forced for every harness. See the module docstring.
@@ -192,21 +201,22 @@ def main() -> int:
                     print(f"    | {line}")
 
     total_start = time.monotonic()
-    second_lane = ThreadPoolExecutor(max_workers=1)
+    lanes = [(ThreadPoolExecutor(max_workers=1), names) for names in (BESIDE, WAITING)]
     try:
-        beside = [second_lane.submit(run_and_report, f) for f in files
-                  if f.stem in BESIDE and f.stem not in OPT_OUT]
+        beside = [lane.submit(run_and_report, f) for lane, names in lanes for f in files
+                  if f.stem in names and f.stem not in OPT_OUT]
         for f in files:
             if f.stem in OPT_OUT:
                 with printing:
                     results.append((f.name, "SKIP", 0.0))
                     print(f"SKIP  {f.name}  ({OPT_OUT[f.stem]})", flush=True)
-            elif f.stem not in BESIDE:
+            elif f.stem not in BESIDE and f.stem not in WAITING:
                 run_and_report(f)
         for done in beside:
-            done.result()  # an error in the second lane is an error here
+            done.result()  # an error in another lane is an error here
     finally:
-        second_lane.shutdown(wait=False, cancel_futures=True)
+        for lane, _names in lanes:
+            lane.shutdown(wait=False, cancel_futures=True)
 
     passed = sum(1 for _, s, _ in results if s == "PASS")
     skipped = sum(1 for _, s, _ in results if s == "SKIP")

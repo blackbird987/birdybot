@@ -38,7 +38,7 @@ from bot.app_server import access, service  # noqa: E402
 from bot.claude import cgroups  # noqa: E402
 from bot.claude.types import InstanceStatus  # noqa: E402
 from bot.discord import bot as discord_bot  # noqa: E402
-from bot.discord import app_accounts, deploy_flow, log_triage, orchestrator, prompt_review, resource_alerts  # noqa: E402
+from bot.discord import app_accounts, deploy_flow, log_triage, orchestrator, prompt_review, resource_alerts, secret_door  # noqa: E402
 from bot.engine import auto_fix, notices, secret_scan, usage_brake, waiting  # noqa: E402
 from bot.engine.prompt_review import Proposal, ReviewReport  # noqa: E402
 from bot.monitor import service as monitor  # noqa: E402
@@ -253,6 +253,12 @@ async def not_delivered(b):
     await orchestrator._notify_ark_undelivered(b, THREAD, "the report of two sessions")
 
 
+async def hold_dropped(b):
+    left = [{"channel_id": THREAD, "hold_msg_id": "", "from_app": True, "hold": "h1"},
+            {"channel_id": THREAD, "hold_msg_id": "900000000000000099", "from_app": True}]
+    secret_door.keep_unasked_holds(b._store, left)
+
+
 async def log_finding(b):
     with mock.patch.object(log_triage, "_get_or_create_triage_thread", mock.AsyncMock(return_value=None)):
         await log_triage._post_finding(b, "SEVERITY: high. Something keeps failing", "high")
@@ -284,6 +290,7 @@ ROWS = [
     (code, "code", ASKS, EVENT, False),
     (device, "device", ASKS, EVENT, True),
     (login_not_held, "login_not_held", WRONG, EVENT, False),
+    (hold_dropped, "hold_dropped", WRONG, EVENT, False),
     (schedule_failed, "schedule_failed", WRONG, EVENT, False),
     (update_failed, "update_failed", WRONG, STATE, False),
     (restart_refused, "restart_refused", WRONG, STATE, False),

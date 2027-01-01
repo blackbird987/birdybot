@@ -31,7 +31,7 @@ from bot.app_server.events import EventReader, LogUnavailable
 from bot.app_server.inbox import OldMessage
 from bot.app_server.older import MAX_ID
 from bot.app_server.search_words import fold, visible
-from bot.app_server.thread_fold import COLUMNS, WANTED, Item, ThreadFold, join_pieces
+from bot.app_server.thread_fold import WANTED, Item, ThreadFold, join_pieces, rows_of
 from bot.platform.redact import redact_secrets
 from bot.store import older_store, search_store
 from bot.store.search_store import LOG, OLD, OldThread, Row
@@ -100,8 +100,7 @@ class Folds:
                 self._folds.clear()
                 self._of, fold_ = first, None
             fold_ = fold_ or ThreadFold()
-            rows = conn.execute(f"SELECT {COLUMNS} FROM events WHERE thread_id = ? AND id > ? AND {WANTED} ORDER BY id",
-                                (str(thread), fold_.last)).fetchall()
+            rows = list(rows_of(conn, str(thread), fold_.last))
         for row in rows:
             if row[0] > seen_to >= fold_.last:
                 fold_.changed.clear()

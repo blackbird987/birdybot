@@ -73,6 +73,7 @@ class AppProjects(AppSettings):
             self._check_ready()
             if client_id in self._open:
                 raise NotSent("bad_request", "That id is taken.")
+            self._needs_discord("Adding a project")
             # Before anything is kept, and the refusal does not repeat it.
             if secret_detect.scan(wanted.name):
                 raise NotSent("bad_request", _KEY_IN_NAME)

@@ -31,7 +31,7 @@ interface Rest {
 }
 
 /** Events the log has no thread for. */
-export const isAboutTheLog = (kind: string): boolean => kind === "gap" || kind === "removed";
+export const isAboutTheLog = (kind: string): boolean => ["gap", "removed", "copied"].includes(kind);
 
 /** Collects the events of one thread. Ids skip a few, as in the real log. */
 export function recorder(threadId: string, firstId: number) {

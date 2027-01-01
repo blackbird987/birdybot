@@ -27,6 +27,8 @@ interface MessageItem extends Item {
   instanceId: string | null;
   edited: boolean;
   delivered: boolean;
+  /** Discord could not be reached, and does not have it yet. */
+  late: boolean;
   /** Type name of what the send raised. */
   sendError: string | null;
   buttons: ButtonView[];
@@ -187,6 +189,11 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
     const key = messageId === null ? undefined : byMessage.get(messageId);
     return key === undefined ? undefined : items.get(key);
   };
+  /** The item a tap or a removed row is about. A question that is not in Discord goes by its choices. */
+  const asked = (messageId: string | null, callback: string): ViewItem | undefined =>
+    messageId === null && isChoice(callback)
+      ? [...items.values()].findLast((i) => isContent(i) && i.buttons.some((b) => b.data.startsWith(callback)))
+      : target(messageId);
 
   for (const event of ordered) {
     const base: Item = { key: `e${event.id}`, id: event.id, ts: event.ts };
@@ -217,7 +224,8 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
       pieces: [],
       instanceId: event.instance_id,
       edited: false,
-      delivered: sent.delivered !== false,
+      delivered: sent.late === true || sent.delivered !== false,
+      late: sent.late === true,
       sendError: sent.error ?? null,
       buttons: toButtons(sent.buttons),
       buttonsOpen: true,
@@ -228,7 +236,7 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
         const d = event.data;
         add(
           {
-            ...message(),
+            ...message(d.late ? { late: true } : {}),
             type: "said",
             messageId: event.message_id,
             actor: event.actor,
@@ -343,7 +351,7 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
 
       case "tap": {
         const { callback, label, values, stale } = event.data;
-        const item = target(event.message_id);
+        const item = asked(event.message_id, callback);
         const button = isContent(item) ? item.buttons.find((b) => b.data === callback) : undefined;
         if (button && !stale) button.picked = true;
         add(
@@ -391,9 +399,9 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
       }
 
       case "buttons_removed": {
-        const item = target(event.message_id);
-        if (!isContent(item)) break;
         const { prefix } = event.data;
+        const item = asked(event.message_id, prefix);
+        if (!isContent(item)) break;
         const goes = (b: ButtonView) => b.data.startsWith(prefix);
         // Choices stay readable after the pick, the rest just goes.
         if (item.buttons.some((b) => b.choice && goes(b))) item.buttonsOpen = false;
@@ -446,6 +454,16 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
         const { count } = event.data;
         const what = count === 1 ? "The text of one event was" : `The text of ${count} events was`;
         add({ ...base, type: "line", text: `${what} removed from the log` }, null);
+        break;
+      }
+
+      // No news: only the messages that show something which was here already.
+      case "copied": {
+        const item = items.get(`e${event.data.of}`);
+        if (!isContent(item)) break;
+        item.late = false;
+        for (const id of event.data.message_ids ?? []) link(item.key, id);
+        if ((messagesOf.get(item.key)?.size ?? 0) > 1) split.add(item.key);
         break;
       }
 

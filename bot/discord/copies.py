@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import discord
 
-from bot.discord import attachments, mirror
+from bot.discord import attachments, late_copies, mirror
 from bot.engine.pending import PendingPrompt
 from bot.store import event_log
 
@@ -35,6 +35,10 @@ async def cancelled(bot: ClaudeBot, entry: PendingPrompt) -> None:
     if own is None or not own.posted_by_bot:
         return
     try:
+        if own.client_id and (late := _late(bot)) is not None:
+            own.post_ids = await late.take_back(own.client_id)
+        if not own.post_ids:
+            return
         channel = await _channel(bot, entry)
         with event_log.covered():
             for post in own.post_ids:
@@ -49,6 +53,11 @@ async def changed(bot: ClaudeBot, entry: PendingPrompt, now: str, change_id: str
     if own is None:
         return
     try:
+        if own.client_id and (late := _late(bot)) is not None:
+            posts = await late.new_words(own.client_id, now)
+            if posts is None:
+                return
+            own.post_ids = posts
         channel = await _channel(bot, entry)
         with event_log.covered():
             if own.posted_by_bot:
@@ -81,6 +90,11 @@ async def _rewrite(bot: ClaudeBot, channel: Any, entry: PendingPrompt, now: str)
             own.post_ids.remove(str(post.id))
     if own.client_id and own.post_ids != before:
         bot._store.put_app_send(own.client_id, entry.channel_id, own.post_ids)
+
+
+def _late(bot: ClaudeBot) -> late_copies.LateCopies | None:
+    found = getattr(bot, "_late_copies", None)
+    return found if isinstance(found, late_copies.LateCopies) else None
 
 
 async def _channel(bot: ClaudeBot, entry: PendingPrompt) -> Any:

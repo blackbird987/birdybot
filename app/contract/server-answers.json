@@ -2,6 +2,7 @@
  "about": "Written by scripts/test_app_server.py --write. Every name and word in it is invented.",
  "home": {
   "generated_at": 1800000000.0,
+  "discord_away_since": null,
   "waiting": [
    {
     "kind": "question",
@@ -395,6 +396,7 @@
  "repos": {
   "harbor": {
    "generated_at": 1800000000.0,
+   "discord_away_since": null,
    "waiting": [
     {
      "kind": "question",
@@ -1097,6 +1099,7 @@
   },
   "orchard": {
    "generated_at": 1800000000.0,
+   "discord_away_since": null,
    "waiting": [
     {
      "kind": "failed_run",
@@ -1390,6 +1393,7 @@
   },
   "lantern": {
    "generated_at": 1800000000.0,
+   "discord_away_since": null,
    "waiting": [],
    "running": [],
    "resting": [],
@@ -1532,6 +1536,7 @@
   },
   "magpie": {
    "generated_at": 1800000000.0,
+   "discord_away_since": null,
    "waiting": [],
    "running": [],
    "resting": [],
@@ -1677,6 +1682,7 @@
   },
   "driftwood": {
    "generated_at": 1800000000.0,
+   "discord_away_since": null,
    "waiting": [],
    "running": [],
    "resting": [],
@@ -2893,6 +2899,7 @@
    "has_earlier": false,
    "latest_id": 19,
    "log_started_at": null,
+   "discord_away_since": null,
    "live": null,
    "resting": {
     "id": "9000000000000000144",
@@ -3197,6 +3204,7 @@
    "has_earlier": false,
    "latest_id": 19,
    "log_started_at": null,
+   "discord_away_since": null,
    "live": {
     "instance_id": "q-7",
     "thread_id": "9000000000000000189",
@@ -3425,6 +3433,7 @@
    "has_earlier": false,
    "latest_id": 19,
    "log_started_at": 1799965800.0,
+   "discord_away_since": null,
    "live": null,
    "resting": null,
    "item": null,
@@ -3562,6 +3571,7 @@
    "has_earlier": false,
    "latest_id": 19,
    "log_started_at": 1799965800.0,
+   "discord_away_since": null,
    "live": null,
    "resting": null,
    "item": null,
@@ -3726,6 +3736,7 @@
    "has_earlier": false,
    "latest_id": 19,
    "log_started_at": 1799965800.0,
+   "discord_away_since": null,
    "live": null,
    "resting": null,
    "item": {
@@ -3990,6 +4001,7 @@
    "has_earlier": false,
    "latest_id": 19,
    "log_started_at": null,
+   "discord_away_since": null,
    "live": null,
    "resting": null,
    "item": {
@@ -4156,6 +4168,7 @@
    "has_earlier": false,
    "latest_id": 19,
    "log_started_at": 1799965800.0,
+   "discord_away_since": null,
    "live": null,
    "resting": null,
    "item": null,
@@ -5208,6 +5221,7 @@
   "has_earlier": false,
   "latest_id": 20,
   "log_started_at": null,
+  "discord_away_since": null,
   "live": null,
   "resting": null,
   "item": {
@@ -5419,6 +5433,7 @@
    "has_earlier": false,
    "latest_id": 33,
    "log_started_at": null,
+   "discord_away_since": null,
    "live": null,
    "resting": null,
    "item": {
@@ -5661,6 +5676,7 @@
    "has_earlier": false,
    "latest_id": 33,
    "log_started_at": null,
+   "discord_away_since": null,
    "live": null,
    "resting": null,
    "item": {
@@ -5875,6 +5891,7 @@
    "has_earlier": false,
    "latest_id": 33,
    "log_started_at": null,
+   "discord_away_since": null,
    "live": {
     "instance_id": "q-92",
     "thread_id": "9000000000000000163",
@@ -6067,6 +6084,7 @@
    "has_earlier": false,
    "latest_id": 33,
    "log_started_at": null,
+   "discord_away_since": null,
    "live": null,
    "resting": null,
    "item": {
@@ -6276,6 +6294,7 @@
    "has_earlier": false,
    "latest_id": 33,
    "log_started_at": null,
+   "discord_away_since": null,
    "live": null,
    "resting": null,
    "item": {
@@ -6488,6 +6507,7 @@
    "has_earlier": false,
    "latest_id": 33,
    "log_started_at": null,
+   "discord_away_since": null,
    "live": null,
    "resting": null,
    "item": {
@@ -6652,6 +6672,7 @@
    "has_earlier": false,
    "latest_id": 33,
    "log_started_at": null,
+   "discord_away_since": null,
    "live": null,
    "resting": {
     "id": "q-96",
@@ -6807,6 +6828,7 @@
  "with_waits": {
   "repo": {
    "generated_at": 1800000000.0,
+   "discord_away_since": null,
    "waiting": [
     {
      "kind": "start_pick",
@@ -7300,6 +7322,7 @@
   },
   "home": {
    "generated_at": 1800000000.0,
+   "discord_away_since": null,
    "waiting": [
     {
      "kind": "start_pick",
@@ -8090,6 +8113,7 @@
     "has_earlier": false,
     "latest_id": 57,
     "log_started_at": null,
+    "discord_away_since": null,
     "live": null,
     "resting": {
      "id": "sch-001",
@@ -8294,6 +8318,7 @@
     "has_earlier": false,
     "latest_id": 57,
     "log_started_at": null,
+    "discord_away_since": null,
     "live": null,
     "resting": {
      "id": "w-001",
@@ -8498,6 +8523,7 @@
     "has_earlier": false,
     "latest_id": 57,
     "log_started_at": null,
+    "discord_away_since": null,
     "live": null,
     "resting": {
      "id": "u1",
@@ -8700,6 +8726,7 @@
     "has_earlier": false,
     "latest_id": 57,
     "log_started_at": null,
+    "discord_away_since": null,
     "live": null,
     "resting": {
      "id": "b1",
@@ -8902,6 +8929,7 @@
     "has_earlier": false,
     "latest_id": 57,
     "log_started_at": null,
+    "discord_away_since": null,
     "live": null,
     "resting": {
      "id": "9000000000000000194",
@@ -9158,6 +9186,7 @@
     "has_earlier": false,
     "latest_id": 57,
     "log_started_at": null,
+    "discord_away_since": null,
     "live": null,
     "resting": {
      "id": "sch-003",
@@ -9365,6 +9394,7 @@
     "has_earlier": false,
     "latest_id": 57,
     "log_started_at": null,
+    "discord_away_since": null,
     "live": null,
     "resting": {
      "id": "sch-004",
@@ -9572,6 +9602,7 @@
     "has_earlier": false,
     "latest_id": 57,
     "log_started_at": null,
+    "discord_away_since": null,
     "live": null,
     "resting": null,
     "item": {
@@ -9764,6 +9795,7 @@
     "has_earlier": false,
     "latest_id": 57,
     "log_started_at": null,
+    "discord_away_since": null,
     "live": null,
     "resting": null,
     "item": {
@@ -9956,6 +9988,7 @@
     "has_earlier": false,
     "latest_id": 57,
     "log_started_at": 1799965800.0,
+    "discord_away_since": null,
     "live": null,
     "resting": null,
     "item": {
@@ -10149,6 +10182,7 @@
     "has_earlier": false,
     "latest_id": 57,
     "log_started_at": 1799965800.0,
+    "discord_away_since": null,
     "live": null,
     "resting": null,
     "item": {
@@ -10340,6 +10374,7 @@
     "has_earlier": false,
     "latest_id": 57,
     "log_started_at": 1799965800.0,
+    "discord_away_since": null,
     "live": null,
     "resting": null,
     "item": {
@@ -10519,6 +10554,7 @@
    "has_earlier": false,
    "latest_id": 62,
    "log_started_at": null,
+   "discord_away_since": null,
    "live": {
     "instance_id": "q-93",
     "thread_id": "9000000000000000200",
@@ -10728,6 +10764,7 @@
    "has_earlier": false,
    "latest_id": 62,
    "log_started_at": null,
+   "discord_away_since": null,
    "live": {
     "instance_id": "q-95",
     "thread_id": "9000000000000000201",
@@ -10957,6 +10994,7 @@
    "has_earlier": false,
    "latest_id": 62,
    "log_started_at": null,
+   "discord_away_since": null,
    "live": {
     "instance_id": "q-97",
     "thread_id": "9000000000000000202",
@@ -11109,6 +11147,7 @@
  "with_items": {
   "home": {
    "generated_at": 1800000000.0,
+   "discord_away_since": null,
    "waiting": [
     {
      "kind": "secret_request",
@@ -12286,6 +12325,7 @@
     "has_earlier": false,
     "latest_id": 62,
     "log_started_at": null,
+    "discord_away_since": null,
     "live": null,
     "resting": null,
     "item": {
@@ -12470,6 +12510,7 @@
     "has_earlier": false,
     "latest_id": 62,
     "log_started_at": null,
+    "discord_away_since": null,
     "live": null,
     "resting": null,
     "item": {
@@ -12619,6 +12660,7 @@
  "deploys": {
   "harbor": {
    "generated_at": 1800000000.0,
+   "discord_away_since": null,
    "waiting": [
     {
      "kind": "notice_wrong",
@@ -13435,6 +13477,7 @@
   },
   "bellows": {
    "generated_at": 1800000000.0,
+   "discord_away_since": null,
    "waiting": [
     {
      "kind": "peer_run_once",
@@ -13669,6 +13712,7 @@
  "snoozed": {
   "home": {
    "generated_at": 1800000000.0,
+   "discord_away_since": null,
    "waiting": [
     {
      "kind": "secret_request",
@@ -14936,6 +14980,7 @@
    "has_earlier": false,
    "latest_id": 62,
    "log_started_at": null,
+   "discord_away_since": null,
    "live": null,
    "resting": null,
    "item": {
@@ -15289,6 +15334,7 @@
   "has_earlier": false,
   "latest_id": 75,
   "log_started_at": 1799965800.0,
+  "discord_away_since": null,
   "live": null,
   "resting": null,
   "item": {
@@ -15551,6 +15597,7 @@
   "has_earlier": false,
   "latest_id": 75,
   "log_started_at": 1799965800.0,
+  "discord_away_since": null,
   "live": null,
   "resting": null,
   "item": {
@@ -15711,6 +15758,7 @@
    "has_earlier": false,
    "latest_id": 77,
    "log_started_at": 1799965800.0,
+   "discord_away_since": null,
    "live": null,
    "resting": null,
    "item": null,
@@ -15881,6 +15929,7 @@
    "has_earlier": false,
    "latest_id": 77,
    "log_started_at": 1799965800.0,
+   "discord_away_since": null,
    "live": null,
    "resting": null,
    "item": {
@@ -16527,6 +16576,7 @@
    "has_earlier": false,
    "latest_id": 77,
    "log_started_at": 1799965800.0,
+   "discord_away_since": null,
    "live": null,
    "resting": null,
    "item": {

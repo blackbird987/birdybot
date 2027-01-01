@@ -29,7 +29,7 @@ import discord
 from discord import app_commands
 
 from bot import config
-from bot.discord import channels
+from bot.discord import channels, connection, reach
 from bot.discord.access import AccessResult, load_access_config, check_user_access, has_any_access, get_most_restrictive_ceiling, get_most_restrictive_bash
 from bot.discord.adapter import DiscordMessenger
 from bot import auto_update, way_back
@@ -55,6 +55,7 @@ from bot.discord import secret_door
 from bot.engine import commands
 from bot.engine import notices
 from bot.engine import owner_marks
+from bot.engine import owner_words
 from bot.engine import quiet as quiet_mod
 from bot.engine import recap
 from bot.platform.base import RequestContext, delete_after
@@ -63,6 +64,7 @@ from bot.store import event_log, picture_store
 
 if TYPE_CHECKING:
     from bot.app_server.service import AppServer
+    from bot.discord.late_copies import LateCopies
     from bot.claude.runner import ClaudeRunner
     from bot.monitor.service import MonitorService
     from bot.scheduler import Scheduler
@@ -176,6 +178,10 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
         self._ready_event = asyncio.Event()
         # An error of this version keeps it from getting ready (bot/way_back.py).
         self._start_failed = asyncio.Event()
+        # Between two tries to connect, when this client is closed but not gone.
+        self._trying = False
+        self._closing_down = False
+        self._late_copies: LateCopies | None = None  # made with the client in bot/app.py
 
         self.tree = SecretDoorTree(self)
         self._messenger: RecordingMessenger | None = None
@@ -188,6 +194,8 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
             category_id=category_id,
             discord_user_id=discord_user_id,
         )
+        # Once, and here: from now on the app can change it, with or without Discord.
+        self._forums.load_forum_map()
 
         self._name_editing: set[str] = set()  # thread IDs with a name edit in-flight
         # Every redraw of The Ark and the Control Rooms goes through this:
@@ -525,12 +533,12 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
 
     # --- Bot lifecycle ---
 
+    async def start(self, token: str, *, reconnect: bool = True) -> None:
+        """Connect, and go on trying while Discord is away (connection.py)."""
+        await connection.run(self, token)
+
     async def setup_hook(self) -> None:
-        """Called when the bot is ready. Sync commands to guild."""
-        guild = discord.Object(id=self._guild_id)
-        self.tree.copy_global_to(guild=guild)
-        await self.tree.sync(guild=guild)
-        log.info("Synced slash commands to guild %s", self._guild_id)
+        """Called at every login. The commands are synced later, once per process."""
         # Until on_connect. discord.py keeps trying by itself and raises nothing.
         way_back.outside("no connection to Discord")
 
@@ -658,7 +666,16 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
             self._periodic_refresh_task.cancel()
         if self._monitor_service:
             self._monitor_service.stop()
+        if late := getattr(self, "_late_copies", None):
+            await late.stop()
+        # Or it would make the client ready again that is closed here.
+        self._closing_down = True
+        starting = getattr(self, "_start_task", None)
+        if starting is not None and (self._trying or not reach.there()):
+            starting.cancel()
+            await asyncio.gather(starting, return_exceptions=True)
         await super().close()
+        reach.stop()
 
     # --- Message handling ---
 
@@ -677,6 +694,10 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
             if _listed_test_webhook and self._in_scope(message.guild, message.channel):
                 await self._report_unarmed_test_webhook(message)
             return
+
+        if not message.author.bot:
+            # Before anything below can return without an event for it.
+            owner_words.note_heard(str(message.channel.id), str(message.id))
 
         if not self._in_scope(message.guild, message.channel):
             return
@@ -970,7 +991,7 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
         from bot.engine.usage import warmup as _usage_warmup
         await _usage_warmup()
         await self._refresh_dashboard(now=True)
-        await self._cleanup_lobby()
+        await self._cleanup_lobby_when_there()
 
     async def _generate_smart_title(
         self, thread: discord.Thread, prompt: str, summary: str = "",
@@ -1108,6 +1129,8 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
             unpinned = await dashboard_mod.unpin_stale_dashboards(
                 pins, live_id, getattr(getattr(self, "user", None), "id", None),
             )
+        except reach.DiscordAway:
+            raise
         except Exception:
             unpinned = 0
             log.warning("Stale dashboard unpin failed", exc_info=True)
@@ -1122,6 +1145,8 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
                 log.info("Lobby cleanup: re-pinned the live dashboard %s", live_id)
             except discord.NotFound:
                 pass  # gone; the next refresh posts and pins a new one
+            except reach.DiscordAway:
+                raise
             except Exception:
                 log.warning("Could not pin the live dashboard %s", live_id, exc_info=True)
         card_id = auto_update.current_card_custom_id(self._store)
@@ -1140,6 +1165,8 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
                 limit=100, check=lambda m: not _keep(m),
             )
             deleted += len(purged)
+        except reach.DiscordAway:
+            raise
         except Exception:
             log.warning("Lobby purge failed", exc_info=True)
 
@@ -1155,8 +1182,12 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
                         if batch >= 5:
                             await asyncio.sleep(1)
                             batch = 0
+                    except reach.DiscordAway:
+                        raise
                     except Exception:
                         pass
+        except reach.DiscordAway:
+            raise
         except Exception:
             log.warning("Lobby old-message cleanup failed", exc_info=True)
 

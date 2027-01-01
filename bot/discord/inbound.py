@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 import discord
 
-from bot.engine import commands, pending, steering
+from bot.engine import commands, owner_words, pending, steering
 from bot.engine.cmd_state import _get_channel_lock
 from bot.engine.directives import choices as choices_mod
 from bot.platform.base import RequestContext
@@ -112,7 +112,8 @@ def own_words(said: Said, prompt: str, tweets: str = "") -> pending.Own:
         attachments=list(said.files) or [{"name": name} for name in said.attachments],
         client_id=said.client_id,
         post_ids=list(said.post_ids) or [m for m in [said.message_id] if m],
-        posted_by_bot=bool(said.post_ids),
+        # Not there yet when Discord is away, and then the bot posts it later.
+        posted_by_bot=bool(said.post_ids or said.client_id),
         not_here=list(said.not_here),
     )
 
@@ -139,6 +140,8 @@ def log_said(ctx: RequestContext, said: Said, *, ref: bool = False) -> None:
             data["test_webhook"] = True
         record_inbound(ctx, said.words,
                        actor=person(ctx.is_owner), message_id=said.message_id, data=data)
+        if said.message_id:
+            owner_words.note_logged(str(ctx.channel_id), str(said.message_id))
     except Exception:
         event_log.warn("inbound", "could not record a message", exc_info=True)
 
@@ -326,8 +329,9 @@ class Pressed:
     at: float | None = None
 
 
-async def run_action(bot: ClaudeBot, pressed: Pressed) -> None:
-    """Do what a button says, and wait until it is done."""
+async def run_action(bot: ClaudeBot, pressed: Pressed) -> bool | None:
+    """Do what a button says, and wait until it is done. False only for a close
+    that did not get through."""
     channel_id, action = pressed.channel_id, pressed.action
     lookup = bot._forums.thread_to_project(channel_id)
     t_info = lookup[1] if lookup else None
@@ -339,7 +343,7 @@ async def run_action(bot: ClaudeBot, pressed: Pressed) -> None:
     if t_info:
         bot._forums.attach_session_callbacks(ctx, t_info, channel_id)
     try:
-        await commands.handle_callback(ctx, action, pressed.instance_id, pressed.source_msg_id)
+        return await commands.handle_callback(ctx, action, pressed.instance_id, pressed.source_msg_id)
     finally:
         bot._forums.persist_ctx_settings(ctx)
         if action.startswith("mode_"):

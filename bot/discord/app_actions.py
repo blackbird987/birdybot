@@ -32,6 +32,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable, Coroutine, Iterator, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from functools import partial
 from typing import TYPE_CHECKING, Any, get_args
 
@@ -39,7 +40,7 @@ from bot.app_server import capture, offers, resting
 from bot.app_server.inbox import ACTIONS, HELD, SENT, Action, NotSent, Picture, Remarks, State
 from bot.app_server.model import INBOX_FOR
 from bot.app_server.offers import ItemAction
-from bot.discord import copies, deploy_flow, inbound, peer_turns, taps
+from bot.discord import copies, deploy_flow, inbound, peer_turns, reach, taps
 from bot.discord.access import AccessResult
 from bot.discord.app_files import AppFile
 from bot.engine import (
@@ -61,6 +62,7 @@ OWNER = AccessResult(allowed=True, is_owner=True)
 
 # How long the app is told how something ended that nothing else shows.
 OUTCOME_SECS = 15 * 60
+AWAY_SECS = 60     # a shorter outage is nothing to tell in the app
 # A restart is asked for and comes within seconds. When it does not come, the
 # button is back after this.
 _RESTART_SECS = 5 * 60
@@ -123,6 +125,15 @@ class _Send:
     suggested: str | None = None   # the suggested reply the owner began from
     # The pieces of an answer stay here while the door reads what they said about them.
     remarks: Remarks | None = field(default=None, repr=False)
+
+
+def _away_since() -> str:
+    """"Discord can't be reached since 14:05", on the owner's clock."""
+    if (began := reach.since()) is None:
+        return "Discord can't be reached"
+    at, now = (datetime.fromtimestamp(t, quiet.owner_tz()) for t in (began, time.time()))
+    day = "" if at.date() == now.date() else f"{at:%A} " if (now.date() - at.date()).days < 7 else f"{at:%d %B} "
+    return f"Discord can't be reached since {day}{at:%H:%M}"
 
 
 class AppActions:
@@ -307,9 +318,9 @@ class AppActions:
         return self._finish(thread_id, action, tap, bot._retire_gate_message(tap.entry, content=tap.text))
 
     async def _press(self, thread_id: str, action: Action, button: str, target: str,
-                     message_id: str | None, *, starts: bool = False, at: float | None = None) -> None:
+                     message_id: str | None, *, starts: bool = False, at: float | None = None) -> bool | None:
         """What the button of that name in Discord does. ``at`` is when it was tapped,
-        when that is not now."""
+        when that is not now. False when it was a close that did not get through."""
         channel = await self._woken(thread_id)
         self._log_tap(thread_id, f"{button}:{target}", message_id=message_id)
         pressed = inbound.Pressed(
@@ -320,8 +331,9 @@ class AppActions:
         try:
             if starts:
                 await inbound.run_starting_action(self._bot, pressed, channel)
+                return None
             else:
-                await inbound.run_action(self._bot, pressed)
+                return await inbound.run_action(self._bot, pressed)
         except Exception:
             # The app was told it is on its way. Say here that it went wrong.
             await self._tell(thread_id, f"Something went wrong with that {action} from the app. "
@@ -367,6 +379,7 @@ class AppActions:
             if send.source != thread_id:
                 raise NotSent("bad_request", "That id is taken.")
             return await asyncio.shield(send.task), send.thread_id
+        self._needs_discord("A new session")
         quiet.note_owner_seen(bot._store)
         _, offered = self._offered(thread_id)
         if (offered.answers.get(message_id) if message_id else offered.can.get("branch")) != target:
@@ -442,7 +455,8 @@ class AppActions:
         self._outcomes = {key: o for key, o in self._outcomes.items() if now - o.at < OUTCOME_SECS}
         return capture.Desk(deploying=deploy_flow.deploying(), busy=frozenset(self._busy),
                             outcomes=tuple(sorted(self._outcomes.values(), key=lambda o: -o.at)),
-                            deployed=deploy_flow.last_runs(), schedules=self._schedules_to_run())
+                            deployed=deploy_flow.last_runs(), schedules=self._schedules_to_run(),
+                            discord_away_since=reach.since() if reach.away_secs() >= AWAY_SECS else None)
 
     def _schedules_to_run(self) -> dict[str, bool]:
         """By id, and whether it runs already."""
@@ -542,8 +556,24 @@ class AppActions:
 
     def _check_ready(self) -> None:
         # No owner id means the bot cannot tell whose words these would be.
-        if self._stopping or not self._bot.is_ready() or self._bot._discord_user_id is None:
+        if self._stopping or self._bot._discord_user_id is None or not self._has_sessions():
             raise NotSent("unavailable")
+
+    def _has_sessions(self) -> bool:
+        """The map of the sessions is read before the app can ask anything, and what
+        is done here goes on without Discord. Only a bot that nobody watches the road
+        of (``reach.install``) has nothing but discord.py's own word."""
+        return reach.current() is not None or self._bot.is_ready()
+
+    def _discord_there(self) -> bool:
+        return reach.there() if reach.current() is not None else self._bot.is_ready()
+
+    def _needs_discord(self, what: str, kept: str = "") -> None:
+        """Say no, in words for the owner, to the few things that can't be done while
+        Discord is away. Nothing of it is done later by itself."""
+        if reach.there():
+            return
+        raise NotSent("unavailable", f"{what} needs Discord, and {_away_since()}.{kept and ' ' + kept}")
 
     def _check(self, thread_id: str) -> None:
         self._check_ready()
@@ -646,6 +676,8 @@ class AppActions:
 
     async def _channel(self, thread_id: str) -> Any:
         found = self._bot.get_channel(int(thread_id))
+        if found is None and not self._discord_there():
+            return self._bot.get_partial_messageable(int(thread_id))
         return found or await self._bot.fetch_channel(int(thread_id))
 
     async def _woken(self, thread_id: str) -> Any:

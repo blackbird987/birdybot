@@ -38,6 +38,7 @@ from collections.abc import Iterator
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from bot.platform.redact import redact_secrets
 
@@ -184,15 +185,27 @@ def _open(path: Path) -> sqlite3.Connection:
     return conn
 
 
+def read_only(path: str | os.PathLike) -> sqlite3.Connection:
+    """A connection of the caller's own, for a worker thread, that cannot write."""
+    conn = sqlite3.connect(f"file:{quote(str(path))}?mode=ro", uri=True,
+                           timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
 class _Writer:
     """The queue and the one thread that empties it into the file."""
 
     def __init__(self, path: Path) -> None:
         self._conn = _open(path)
+        self._wal = Path(f"{path}-wal")
         self._cond = threading.Condition()
         self._queue: deque[tuple[tuple, int]] = deque()
         self._chars = 0
         self._dropped = 0
+        # How many events were queued, and how many of those are in the file.
+        self._queued = 0
+        self._done = 0
         self._closing = False
         self._stop = threading.Event()  # wakes a writer that waits out a failure
         self._thread = threading.Thread(target=self._run, name="event-log", daemon=True)
@@ -212,11 +225,34 @@ class _Writer:
                 gap = self._take_gap()
                 if gap is not None:
                     self._queue.append((gap, 0))
+                    self._queued += 1
                 self._queue.append((event, size))
+                self._queued += 1
                 self._chars += size
-                self._cond.notify()
+                self._cond.notify_all()
         if full:
             warn("full", "queue is full, dropping events until it drains")
+
+    def settled(self, timeout: float) -> bool:
+        """Wait until all that is queued by now is in the file. Not for the event loop."""
+        with self._cond:
+            upto = self._queued
+            self._cond.wait_for(lambda: self._done >= upto or self._closing, timeout)
+            return self._done >= upto and not self._closing and not self._dropped
+
+    def on_disk(self, timeout: float) -> bool:
+        """``settled``, and then also safe from a power cut."""
+        if not self.settled(timeout):
+            return False
+        try:
+            fd = os.open(self._wal, os.O_RDONLY)
+        except FileNotFoundError:
+            return True  # SQLite has put it in the file itself, which it syncs
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        return True
 
     def close(self, timeout: float) -> None:
         with self._cond:
@@ -253,6 +289,7 @@ class _Writer:
                 gap = self._take_gap()
                 if gap is not None:
                     batch.append(gap)
+                    self._queued += 1
             return batch or None
 
     def _rows(self, batch: list[tuple]) -> list[tuple]:
@@ -299,10 +336,14 @@ class _Writer:
                     log.warning("Event log: closed with %d event(s) unwritten",
                                 len(rows) + len(self._queue))
                     break
+                with self._cond:
+                    self._done += len(batch)
+                    self._cond.notify_all()
         except Exception:
             log.exception("Event log: the writer stopped, nothing more is recorded")
             with self._cond:
                 self._closing = True
+                self._cond.notify_all()
         finally:
             with contextlib.suppress(Exception):
                 self._conn.close()
@@ -322,6 +363,25 @@ def start(path: str | os.PathLike) -> None:
 
 def active() -> bool:
     return _writer is not None
+
+
+def settled(timeout: float) -> bool:
+    """Whether everything recorded by now is in the file, waiting at most ``timeout``
+    seconds for it. False too when the log is off or lost something. Not for the loop."""
+    writer = _writer
+    return writer is not None and writer.settled(timeout)
+
+
+def on_disk(timeout: float) -> bool:
+    """Whether everything recorded by now would outlive a power cut, waiting at most
+    ``timeout`` seconds and the disk's own time for it. SQLite does not see to that
+    after every batch. Only for what stands nowhere else: the caller waits."""
+    writer = _writer
+    try:
+        return writer is not None and writer.on_disk(timeout)
+    except OSError:
+        warn("sync", "could not be synced", exc_info=True)
+        return False
 
 
 def stop(timeout: float = 5.0) -> None:

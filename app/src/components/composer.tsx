@@ -13,6 +13,7 @@ import { projectColor } from "../lib/project";
 import { lossOf } from "../lib/queue";
 import { parseRoute, placeHref, replaceAddress } from "../lib/router";
 import { cn } from "../lib/utils";
+import { awayLine } from "./away";
 import { Bar, FIELD, useGrowing } from "./bar";
 import { HeldChoices, heldText } from "./held";
 import { Markdown } from "./markdown";
@@ -295,6 +296,7 @@ export function Composer({ view, outdated, floating }: { view: ThreadView; outda
       busy={view.interrupt ?? null}
       suggested={view.suggested ?? null}
       latest={view.items.findLast((item) => item.type === "answer")?.id ?? null}
+      above={outdated ? null : awayLine(view)}
       outdated={outdated}
       floating={floating}
       before={<SessionSettings view={view} />}

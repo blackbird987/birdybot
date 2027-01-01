@@ -20,6 +20,8 @@ CHANGED = "-# Changed from the app, this goes instead"
 ABOUT = "-# About: "
 # The bot's own line about a file that went to the session and is not in the copy.
 NOT_HERE = "-# Not in this copy: "
+# The bot's own line above the first copy that was made later (``late_copies``).
+LATE = "-# Discord couldn't be reached"
 # A piece of an answer, above what the owner said about it. The session wrote that.
 PIECE = "-# > "
 # One line of it is enough to know which piece it was.
@@ -62,7 +64,7 @@ def piece(text: str) -> str:
 def words(content: str) -> str:
     """The owner's words in one mirrored message."""
     theirs = content.removeprefix(MARKER).removeprefix(CHANGED)
-    return "\n".join(line for line in theirs.split("\n") if not line.startswith((NOT_HERE, PIECE))).strip()
+    return "\n".join(line for line in theirs.split("\n") if not line.startswith((NOT_HERE, PIECE, LATE))).strip()
 
 
 def all_sent_from_app(store) -> dict[int, dict[str, str]]:

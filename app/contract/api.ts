@@ -287,6 +287,8 @@ export interface ActiveSessions {
   families: FamilySummary[];
   /** The last ones of a quarter of an hour, newest first. */
   outcomes: Outcome[];
+  /** Since when Discord can't be reached, once that takes a minute. An older bot doesn't say. */
+  discord_away_since?: number | null;
 }
 
 export interface HomeResponse extends ActiveSessions {
@@ -631,6 +633,8 @@ export interface ThreadResponse {
    * has the whole thread.
    */
   log_started_at: number | null;
+  /** As in `ActiveSessions`. */
+  discord_away_since?: number | null;
   live: LiveSession | null;
   /**
    * What it waits for by itself. Also there when that is late, or when only the

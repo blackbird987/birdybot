@@ -51,8 +51,9 @@ from pathlib import Path
 
 from bot import config
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType
-from bot.engine import owner_marks
+from bot.engine import owner_marks, owner_words
 from bot.platform.base import ButtonSpec, CardSpec
+from bot.platform.recording import went_out
 from bot.platform.redact import redact_secrets
 from bot.textutil import mask_tilde_bodies, parse_iso_utc
 
@@ -282,6 +283,8 @@ class Facts:
     repo: str = ""
     asked: str = ""                 # fallback ask, from the owner's own words
     owner_messages: list[str] = field(default_factory=list)
+    # Said under them when the list may lack some.
+    owner_note: str = ""
     version: str | None = None      # from the release commit's subject, never the model
     commit: str | None = None       # short hash of the newest commit
     subject: str = ""               # that commit's subject, version prefix removed
@@ -498,10 +501,11 @@ async def gather_facts(
     except Exception:
         log.warning("End card: facts for %s were partly unreadable", final.id, exc_info=True)
     try:
-        msgs = await ctx.messenger.owner_messages(ctx.channel_id)
+        found = await owner_words.read_some(ctx.messenger, ctx.channel_id)
     except Exception:
-        msgs = None
-    if msgs:
+        found = None
+    if found and (msgs := found.messages):
+        facts.owner_note = "" if found.complete else owner_words.INCOMPLETE
         facts.owner_messages = pick_owner_messages(msgs)
         first = next((m for m in msgs if not _approval_only(m)), None)
         if first:
@@ -550,6 +554,8 @@ def facts_text(facts: Facts) -> str:
     if facts.owner_messages:
         lines.append("- What the user typed in this thread, oldest first:")
         lines.extend(f"  {i}. {m}" for i, m in enumerate(facts.owner_messages, 1))
+        if facts.owner_note:
+            lines.append(f"  ({facts.owner_note})")
     return "\n".join(lines)
 
 
@@ -1009,7 +1015,7 @@ async def post(
     pings = (loud or card.open_items or card.held) and state.kind not in _TROUBLE_KINDS
     mention = ctx.user_id if pings else None
     msg_id = await _send(ctx, card, buttons, mention)
-    if not msg_id:
+    if msg_id is None:
         # Nothing reached the thread, so nothing says what is open or that
         # the work is done: leave the thread as it is, open.
         log.error("End card: nothing could be posted in %s for %s", ctx.channel_id, iid)
@@ -1061,15 +1067,16 @@ async def post(
 async def _send(ctx, card: Card, buttons: list[list[ButtonSpec]],
                 mention: str | None) -> str | None:
     """Post the card: as an embed, else as a plain result message, else as
-    bare text. The message id, or None when nothing went out."""
+    bare text. The message id (empty when Discord gets it later), or None when
+    nothing went out."""
     silent = mention is None
     send_card = getattr(ctx.messenger, "send_card", None)
     if send_card is not None:
         try:
             msg_id = await send_card(ctx.channel_id, card.spec, buttons=buttons,
                                      silent=silent, mention_user_id=mention)
-            if msg_id:
-                return str(msg_id)
+            if went_out(msg_id):
+                return msg_id
         except Exception:
             log.warning("End card: the embed was refused, sending it as text",
                         exc_info=True)
@@ -1078,14 +1085,14 @@ async def _send(ctx, card: Card, buttons: list[list[ButtonSpec]],
         msg_id = await ctx.messenger.send_result(
             ctx.channel_id, ctx.messenger.markdown_to_markup(text),
             buttons=buttons, silent=silent, mention_user_id=mention)
-        if msg_id:
-            return str(msg_id)
+        if went_out(msg_id):
+            return msg_id
     except Exception:
         log.warning("End card: the text card was refused too", exc_info=True)
     try:
         msg_id = await ctx.messenger.send_text(ctx.channel_id, _cut(text, 1900),
                                                silent=silent)
-        return str(msg_id) if msg_id else None
+        return msg_id if went_out(msg_id) else None
     except Exception:
         log.exception("End card: no message could be posted")
         return None
@@ -1281,7 +1288,7 @@ async def branch_resolved(ctx, *, keep_open: bool = False, at: float | None = No
 
 
 async def on_close_tap(ctx, instance_id: str, source_msg_id: str | None, *,
-                       at: float | None = None) -> None:
+                       at: float | None = None) -> bool:
     """Close: the owner says what is open can wait. Acts on the thread, not
     one card (the newest card owns the only Close, ``post``): clears the
     record's open items and hold, closes the Next offer, takes the Close row
@@ -1296,6 +1303,8 @@ async def on_close_tap(ctx, instance_id: str, source_msg_id: str | None, *,
     ``at`` is when they tapped, now unless the close was held for Undo. Only the
     owner's is kept as a mark (``owner_marks``), with or without an end card:
     what waited in the thread by then leaves their lists.
+
+    False when the thread did not get closed.
     """
     at = time.time() if at is None else at
     if ctx.is_owner and ctx.channel_id:
@@ -1319,9 +1328,10 @@ async def on_close_tap(ctx, instance_id: str, source_msg_id: str | None, *,
     await _strip(ctx, source_msg_id, f"{CLOSE_ACTION}:")
     _notify_waiting()
     try:
-        await ctx.messenger.close_conversation(ctx.channel_id, skip_mention=True)
+        return await ctx.messenger.close_conversation(ctx.channel_id, skip_mention=True) is not False
     except Exception:
         log.debug("Close of %s failed", ctx.channel_id, exc_info=True)
+        return False
 
 
 async def close_again(store, messenger, thread_id: str, *moments: float | None) -> bool:

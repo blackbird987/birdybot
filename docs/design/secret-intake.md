@@ -145,8 +145,9 @@ which the session only gets the names. The name of a file is screened too.
   thread with the same buttons and in the app, and only the owner's answer lets the message
   go on. Whichever comes first settles both. The app's question says nothing of the value,
   not even its end (`app_question`).
-  When the question cannot be posted the app is told that nothing was sent, or the
-  message would hang on a hold nobody sees. The app keeps its copy of a held
+  When Discord refuses the question the app is told that nothing was sent, or the
+  message would hang on a hold nobody sees. When Discord is away the app's question is the
+  only one, and it is not posted later: only what came of it is (`discord-away.md`). The app keeps its copy of a held
   message on the phone until it is settled, and says "not sent" when nobody answered in
   time (`docs/design/app-server.md`, "Known limits").
 - **Bodies are read once.** Attachment bodies go through the door's dicts
@@ -155,7 +156,9 @@ which the session only gets the names. The name of a file is screened too.
   before the delete. Keep the `None` checks on those arguments: an empty dict is
   the door's object and must not be swapped for a new one.
 - **A hold keeps the value in memory only.** The vault's marker holds a channel and
-  message id, so a restart can edit the hold line and clear it. The value of a
+  message id, so a restart can edit the hold line and clear it. Without a message id (Discord
+  was away) the restart tells it as a notice. The markers of the last process are taken before the app's
+  server starts, or a fresh hold would be told as a lost one. The value of a
   message the owner said is not a secret is remembered as a hash, never as text.
 - **Names cannot hijack a session.** `vault.safe_name` prefixes anything on the
   denylist with `PASTED_`, and injection checks again, so a hand edit cannot set

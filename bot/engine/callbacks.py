@@ -418,8 +418,9 @@ async def handle_callback(
     action: str,
     instance_id: str,
     source_msg_id: str | None = None,
-) -> None:
-    """Dispatch a button callback action."""
+) -> bool | None:
+    """Dispatch a button callback action. False only for a close that did not get
+    through to the chat."""
     if action in _INSTANCE_ACTIONS:
         inst = ctx.store.get_instance(instance_id)
         if not inst:
@@ -441,7 +442,7 @@ async def handle_callback(
         await _on_mode(ctx, _MODE_ACTIONS[action], instance_id, source_msg_id)
 
     elif action == recap.CLOSE_ACTION:
-        await recap.on_close_tap(ctx, instance_id, source_msg_id, at=ctx.tapped_at)
+        return await recap.on_close_tap(ctx, instance_id, source_msg_id, at=ctx.tapped_at)
 
     elif action == "missed_kind":
         await missed.on_missed_kind(ctx, instance_id, source_msg_id)

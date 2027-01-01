@@ -18,6 +18,7 @@ from bot import (
     reboot_requests,
     replay_queue,
     sd_watchdog,
+    vault,
     way_back,
 )
 from bot.claude.auth_health import (
@@ -29,6 +30,7 @@ from bot.claude import memory as claude_memory
 from bot.claude.runner import ClaudeRunner
 from bot.claude import sandbox
 from bot.claude.types import InstanceStatus
+from bot.discord import by_itself, late_copies, reach, secret_door
 from bot.engine import commands as engine_commands
 from bot.engine import cut_off, notices, secret_scan, usage_brake
 from bot.platform.base import NotificationService
@@ -363,10 +365,14 @@ async def run() -> int | None:
     is_reachable = sd_watchdog.DownGate(
         lambda: _discord_is_down(discord_bot), config.SD_WATCHDOG_DOWN_GRACE_SECS)
     # Only under the launcher: without one a restart is all a deadline could do.
+    # A bot that works without Discord is no start that can time out any more, and
+    # a slow moment when Discord is back must not end what runs.
     is_in_time = sd_watchdog.StartDeadline(
         lambda: not way_back.active() or (
-            discord_bot is not None and discord_bot._ready_event.is_set()),
-        lambda: bool(way_back.attempt().get("outside")),
+            discord_bot is not None and (
+                discord_bot._ready_event.is_set() or _works_without_discord(discord_bot))),
+        lambda: bool(way_back.attempt().get("outside")) or (
+            discord_bot is not None and discord_bot._runner.is_busy),
         config.START_DEADLINE_SECS)
     sd_watchdog_task = asyncio.create_task(sd_watchdog.watchdog_loop(
         lambda: is_reachable() and is_in_time()))
@@ -597,9 +603,13 @@ async def run() -> int | None:
                 log.exception("Could not post what the start left to say")
 
     # Signal handling
+    loop = asyncio.get_running_loop()
+
     def signal_handler(sig, frame):
         log.info("Received signal %s, shutting down...", sig)
-        stop_event.set()
+        # Wakes the loop too: a bare set() is only seen at the next thing that happens,
+        # and without Discord that can take seconds.
+        loop.call_soon_threadsafe(stop_event.set)
 
     signal.signal(signal.SIGINT, signal_handler)
     signal.signal(signal.SIGTERM, signal_handler)
@@ -626,12 +636,21 @@ async def run() -> int | None:
     platform_tasks = []
 
     # --- Discord ---
+    # Only the client. It connects further down, in the background, and everything
+    # until then works without it (docs/design/discord-away.md).
     if config.DISCORD_ENABLED:
         try:
-            discord_bot = await _start_discord(store, runner, notifier, stop_event)
+            discord_bot = _make_discord(store, runner)
+            reach.install(discord_bot)
+            discord_bot._late_copies = late_copies.LateCopies(discord_bot)
+            discord_bot._late_copies.start()
             discord_bot._scheduler = scheduler
+            # Before anything can be held in this process, or it would take that
+            # marker for one the last process left.
+            discord_bot._leftover_holds = await asyncio.to_thread(vault.take_hold_markers)
+            secret_door.keep_unasked_holds(store, discord_bot._leftover_holds)
+            discord_bot.start_local()
             platform_tasks.append(("discord", discord_bot))
-            log.info("Discord platform started")
         except Exception:
             log.exception("Failed to start Discord platform")
 
@@ -731,6 +750,10 @@ async def run() -> int | None:
                 # stale, killed, answered by hand).
                 _cooldown_pull_logged.intersection_update(parked)
                 due.sort(key=lambda d: (d[0], d[1]))
+                # Kept, not dropped: the next pass asks again, and so does the
+                # retry itself right before it clears its plan.
+                if due and discord_bot and not await by_itself.may_start(discord_bot):
+                    due.clear()
                 if due and (
                     time.monotonic() - _cooldown_last_release[0]
                     >= config.COOLDOWN_RETRY_STAGGER_SECS
@@ -815,19 +838,39 @@ async def run() -> int | None:
 
     boot_recovery.log_orphan_git(store, runner)
 
-    log.info(
-        "Bot ready — PC: %s, CLI: %s, platforms: %s",
-        config.PC_NAME, cli_version,
-        ", ".join(name for name, _ in platform_tasks),
-    )
-    if discord_bot:
-        _bg_tasks.append(asyncio.create_task(way_back.watch(
-            discord_bot._ready_event.is_set,
-            lambda: discord_bot.is_ready() and not discord_bot.is_closed())))
+    async def _connect() -> None:
+        try:
+            await _start_discord(store, runner, notifier, stop_event, bot=discord_bot)
+        except Exception:
+            log.exception("Failed to start Discord platform")
+            discord_bot._start_failed.set()
+            stop_event.set()
+            return
+        log.info(
+            "Bot ready, PC: %s, CLI: %s, platforms: %s",
+            config.PC_NAME, cli_version,
+            ", ".join(name for name, _ in platform_tasks),
+        )
+
+    log.info("The app and the sessions can go on, Discord is being connected")
+    _bg_tasks.append(asyncio.create_task(_connect()))
+    _bg_tasks.append(asyncio.create_task(way_back.watch(
+        discord_bot._ready_event.is_set,
+        lambda: discord_bot.is_ready() and not discord_bot.is_closed())))
+
+    # Nothing from here on holds up the start: what only tells something waits for
+    # Discord in a task of its own, what starts work waits by `by_itself`.
+    def _in_background(what: str, work) -> None:
+        async def run_it() -> None:
+            try:
+                await work
+            except Exception:
+                log.exception("%s failed", what)
+        _bg_tasks.append(asyncio.create_task(run_it()))
 
     # Announce the restart and resume the thread that asked for it, if a
     # reboot note was left behind.
-    await boot_recovery.announce_reboot(notifier, discord_bot)
+    _in_background("Announcing the restart", boot_recovery.announce_reboot(notifier, discord_bot))
 
     # Fleet ship: drain post-deploy verify prompts left pending by a
     # self-managed deploy (which reboots this process mid-pipeline) or a
@@ -836,7 +879,7 @@ async def run() -> int | None:
         _fleet_bot = discord_bot
 
         async def _drain_fleet_verify() -> None:
-            await _fleet_bot._wait_for_ready("fleet_verify_drain")
+            await by_itself.wait(_fleet_bot, "fleet_verify_drain")
             from bot.discord import fleet
             n = await fleet.drain_pending_verify(_fleet_bot)
             if n:
@@ -860,15 +903,17 @@ async def run() -> int | None:
     # Update thinking messages for orphaned instances (interrupted by restart).
     # Skips instances that will be auto-resumed to avoid confusing
     # "interrupted" → immediate restart sequence.
-    await boot_recovery.cleanup_orphan_messages(
+    _in_background("Updating the cards of the last process", boot_recovery.cleanup_orphan_messages(
         notifier, list({i.id: i for i in (*orphans, *ended)}.values()),
         auto_resuming_sessions, drain_callback_channel_ids,
         interrupt_reason=oom_reason,
-    )
+    ))
 
-    await boot_recovery.post_oom_notice(discord_bot, orphans, oom_reason)
-    await boot_recovery.post_state_notice(store, discord_bot)
-    await boot_recovery.post_way_back_notice(discord_bot)
+    _in_background("The notice about memory", boot_recovery.post_oom_notice(
+        discord_bot, orphans, oom_reason))
+    # Kept first and tried again every minute by the loop that saves the state.
+    _in_background("The notice about the state", boot_recovery.post_state_notice(store, discord_bot))
+    _in_background("The notice about the version", boot_recovery.post_way_back_notice(discord_bot))
 
     # The "Queued" cards of prompts that were waiting behind a busy thread:
     # say which will still run and which are lost.
@@ -950,7 +995,8 @@ async def _self_wake(
     # overdue wake can come due on the first tick before this is true: re-arm
     # rather than drop it, since thread_to_project returns None for ALL
     # channels until the map loads (indistinguishable from "thread gone").
-    if not discord_bot._ready_event.is_set() or not discord_bot._forums.forum_projects:
+    # Without Discord it waits a while and then goes ahead (by_itself).
+    if not await by_itself.may_start(discord_bot):
         return "busy"
     lookup = discord_bot._forums.thread_to_project(channel_id)
     if lookup is None:
@@ -1065,6 +1111,10 @@ async def _do_cooldown_retry_locked(store, runner, inst, discord_bot, channel_id
         return
     if limit_wait.drop_orphan(store, inst):
         return
+    if not reach.there() and not await by_itself.may_start(discord_bot):
+        # It can have waited long for the lock. The planned retry stays.
+        log.info("Retry of %s waits, there is no way out", inst.id)
+        return
 
     # Wake the thread (cancel sleep, set active tag)
     discord_bot._cancel_sleep(channel_id)
@@ -1171,23 +1221,30 @@ async def _do_cooldown_retry_locked(store, runner, inst, discord_bot, channel_id
 def _discord_is_down(bot) -> bool:
     """True when this Discord client will not come back without a restart.
 
-    Closed, or its start task ended: login failed, or connect() raised past
-    its own reconnect loop. In both cases `_run_discord` has already logged
-    and returned, and nothing in the process will ever try again. A client
-    that is merely reconnecting is neither, and None (not started yet, or
-    Discord disabled) is not down either.
+    Closed, or its start task ended: the token is wrong, or the gateway closed
+    for good. In both cases `_run_discord` has already logged and returned, and
+    nothing in the process will ever try again. A client that is merely
+    reconnecting is neither, one that `connection.run` makes ready for its next
+    try (`_trying`) only looks closed, and None (not started yet, or Discord
+    disabled) is not down either.
     """
-    if bot is None:
+    if bot is None or getattr(bot, "_trying", False) is True:
         return False
     task = getattr(bot, "_start_task", None)
     return bot.is_closed() or (task is not None and task.done())
 
 
-async def _start_discord(store, runner, notifier, stop_event):
-    """Start the Discord platform."""
+def _works_without_discord(bot) -> bool:
+    """Kept from Discord by something outside, and at work all the same."""
+    return bool(way_back.attempt().get("outside")) and (
+        bot._runner.is_busy or reach.away_secs() >= by_itself.AFTER_SECS)
+
+
+def _make_discord(store, runner):
+    """The client, with the map of its threads loaded. It connects to nothing yet."""
     from bot.discord.bot import ClaudeBot
 
-    bot = ClaudeBot(
+    return ClaudeBot(
         store=store,
         runner=runner,
         guild_id=config.DISCORD_GUILD_ID,
@@ -1196,6 +1253,20 @@ async def _start_discord(store, runner, notifier, stop_event):
         category_name=config.DISCORD_CATEGORY_NAME,
         discord_user_id=config.DISCORD_USER_ID,
     )
+
+
+async def _start_discord(store, runner, notifier, stop_event, *, bot=None):
+    """Connect to Discord, however long that takes, and return once it is ready."""
+    if bot is None:
+        bot = _make_discord(store, runner)
+    bot._notifier = notifier
+
+    def _register() -> None:
+        if bot._lobby_channel_id:
+            notifier.register(bot.messenger, str(bot._lobby_channel_id))
+
+    # Already now, so what the bot tells meanwhile goes the usual way.
+    _register()
 
     # Start in background task (discord.py's start() blocks)
     async def _run_discord():
@@ -1216,23 +1287,17 @@ async def _start_discord(store, runner, notifier, stop_event):
     # Wait for on_ready to finish (auto-provisions category/lobby)
     failed = asyncio.create_task(bot._start_failed.wait())
     ready = asyncio.create_task(bot._ready_event.wait())
-    await asyncio.wait({ready, failed}, timeout=30, return_when=asyncio.FIRST_COMPLETED)
+    await asyncio.wait({ready, failed}, return_when=asyncio.FIRST_COMPLETED)
     if not ready.done():
         ready.cancel()
     if failed.done():
         raise RuntimeError("the bot could not get ready")
-    if not bot._ready_event.is_set():
-        log.warning("Discord bot timed out waiting for ready")
     # From here on the bot is running, and it stops the way it always does.
     failed.add_done_callback(lambda _: stop_event.set())
     bot._start_failed_task = failed
 
-    # Register with notifier (lobby_channel_id may have been set in on_ready)
-    if bot._lobby_channel_id:
-        notifier.register(bot.messenger, str(bot._lobby_channel_id))
-
-    # Give bot access to notifier for monitor alerts
-    bot._notifier = notifier
+    # Once more: The Ark may have been made in on_ready.
+    _register()
 
     # Startup auth sync — pull credentials from Discord if local auth is broken
     try:

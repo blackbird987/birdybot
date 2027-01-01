@@ -49,7 +49,9 @@ from bot.platform.formatting import (
     strip_summary_block,
     strip_verify_blocks,
 )
-from bot.platform.recording import Pieces, buttons_data, one_event, public_meta, send_data
+from bot.platform.recording import (
+    Owed, Pieces, buttons_data, one_event, public_meta, send_data, went_out,
+)
 from bot.engine.cmd_state import interrupted
 from bot.engine import cut_off, fresh_start, live_state, nothing_new, secret_scan, waiting, watches
 from bot.platform.redact import redact_report, session_notice, summarize_hits
@@ -1804,7 +1806,8 @@ async def _send_quietly(ctx: RequestContext, inst: Instance, text: str) -> None:
             for piece in ctx.messenger.chunk_message(ctx.messenger.markdown_to_markup(shown)):
                 msg_id = await ctx.messenger.send_text(ctx.channel_id, piece, None, True)
                 sent.ids.append(msg_id)
-                inst.message_ids.setdefault(ctx.platform, []).append(msg_id)
+                if msg_id:
+                    inst.message_ids.setdefault(ctx.platform, []).append(msg_id)
         except Exception:
             # What the caller does next must not hang on this line: the wake or
             # watch that makes it look again is still to be planned.
@@ -1855,9 +1858,12 @@ async def send_result(
 
     def _record_msg(msg_id: str) -> None:
         sent.ids.append(msg_id)
-        inst.message_ids.setdefault(ctx.platform, []).append(msg_id)
-        if last_uuid and msg_id:
-            inst.jsonl_uuid_by_msg_id[str(msg_id)] = last_uuid
+        if msg_id:
+            inst.message_ids.setdefault(ctx.platform, []).append(msg_id)
+            if last_uuid:
+                inst.jsonl_uuid_by_msg_id[str(msg_id)] = last_uuid
+        elif last_uuid and isinstance(msg_id, Owed):
+            msg_id.piece["answer"] = last_uuid      # for when it has an id
 
     buttons = action_button_specs(
         inst, has_autopilot_chain=has_chain, choices=choices,
@@ -2010,7 +2016,7 @@ async def send_result(
             button_msg_id = None  # the fallback text carries no buttons
 
     ctx.store.update_instance(inst)
-    return str(button_msg_id) if (choices and button_msg_id) else None
+    return button_msg_id if (choices and went_out(button_msg_id)) else None
 
 
 def _drop_stale_reboot() -> None:

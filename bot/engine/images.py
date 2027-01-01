@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING, Protocol, TypeVar
 from bot import config
 from bot.claude.gitpaths import git_toplevel
 from bot.claude.sandbox import instance_confined
+from bot.platform.recording import went_out
 from bot.procutil import run_capture
 from bot.textutil import DIRECTIVE_ARGS, DIRECTIVE_KV_RE, directive_kv, is_quoted_example, mask_tilde_bodies
 
@@ -443,7 +444,7 @@ async def deliver_images(
             reason = f"Discord upload failed ({type(exc).__name__})"
             failures.extend(Trouble(u.raw, reason) for u in group)
             continue
-        if not ids:
+        if not any(went_out(i) for i in ids or ()):
             # The adapter returns no message id when the channel could not be
             # resolved: nothing was posted, and saying otherwise is the bug.
             log.warning("/image: upload to %s returned no message", ctx.channel_id)

@@ -1974,6 +1974,11 @@ def test_purge() -> None:
     check(code == purge.DONE and json.loads(rows_of(many)[-1][9]) == {"count": 120, "secret": "PLAIN"}
           and "and 70 more" in out, "many events: a count instead of a list", out)
 
+    owing = leaky_log((f"use {PLAIN}", {"delivered": False, "late": True, "owed": [{"content": f"use {PLAIN}"}]}))
+    code, _, _ = run_purge(owing, secret="PLAIN")
+    check(code == purge.DONE and json.loads(rows_of(owing)[1][9]) == {"delivered": False, "late": True, "purged": True},
+          "what Discord was still to get is not made up after it", rows_of(owing)[1])
+
     print("the purge: its pictures")
     shot, other = png(20, 10), png(10, 20)
     with keeping() as folder:

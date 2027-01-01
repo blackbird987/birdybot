@@ -724,7 +724,8 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         return self._app_sends.get(client_id)
 
     def put_app_send(self, client_id: str, thread_id: str, message_ids: list[str]) -> None:
-        """Remember a send, on disk before this returns.
+        """Remember a send, on disk before this returns. Called again for the same one
+        it fills in where that stands, and the send is as old as it was.
 
         Old records go on the way, by age and then by count. Past that a mirror
         reads as the bot's own message again, which only a thread nobody touched
@@ -734,13 +735,13 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         cutoff = now - self.APP_SENDS_DAYS * 86400
         kept = {cid: r for cid, r in self._app_sends.items()
                 if isinstance(r, dict) and float(r.get("at") or 0) >= cutoff}
-        kept.pop(client_id, None)
+        earlier = kept.get(client_id)
         # Written in order, so the first ones are the oldest.
-        for cid in list(kept)[:max(0, len(kept) - self.APP_SENDS_MAX + 1)]:
+        for cid in [] if earlier else list(kept)[:max(0, len(kept) - self.APP_SENDS_MAX + 1)]:
             del kept[cid]
         kept[client_id] = {
             "thread_id": str(thread_id), "message_ids": [str(m) for m in message_ids],
-            "at": round(now, 3),
+            "at": earlier["at"] if earlier else round(now, 3),
         }
         self._app_sends = kept
         self.save(wait=True)

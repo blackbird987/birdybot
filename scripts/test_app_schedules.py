@@ -61,6 +61,14 @@ async def why(work) -> str:  # noqa: ANN001
     return "it went through"
 
 
+async def at_the_gate() -> None:
+    """Everything that was started has come as far as it can while the runner holds its
+    run. ``settle`` would wait for that run as well, to the end of its patience."""
+    while tasks := asyncio.all_tasks() - {asyncio.current_task()}:
+        if not (await asyncio.wait(tasks, timeout=2, return_when=asyncio.FIRST_COMPLETED))[0]:
+            return
+
+
 def soon(**ahead: int) -> str:
     return (datetime.now(quiet.owner_tz()) + timedelta(**ahead)).strftime("%Y-%m-%dT%H:%M")
 
@@ -113,7 +121,7 @@ async def test_taps() -> None:
         tap = new_id()
         for t in (tap, tap, new_id()):
             await inbox.on_schedule(t, sid, "run_now")
-        await settle()
+        await at_the_gate()
         check(len(runner.runs) == 1 and (await shown(inbox))[0].running, "three taps are one run")
         check(not runner.runs[0].unattended and runner.runs[0].mode == "explore", "that a person asked for, and that may only read")
         runner.result = RunResult(session_id="s", result_text=f"All quiet, with {KEY}")
@@ -195,7 +203,7 @@ async def test_run_again() -> None:
         await inbox.on_schedule(new_id(), sid, "pause")
         await inbox.item(tap := new_id(), key, "run_again", stamp())
         await inbox.item(tap, key, "run_again", stamp())
-        await settle()
+        await at_the_gate()
         check(len(runner.runs) == 1 and key in notices.read(store), "a paused one runs once, and what it is about stands")
         check(inbox.desk().schedules == {sid: True} and await refused(inbox.item(new_id(), key, "run_again", stamp())) == "stale", "not again while it runs")
         runner.gate.set()

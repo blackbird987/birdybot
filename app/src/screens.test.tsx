@@ -634,6 +634,21 @@ describe("when loading fails", () => {
     await screen.findByText(/This is from earlier/);
     expect(screen.getByRole("heading", { level: 2, name: "Inbox" })).toBeTruthy();
   });
+
+  it.each([homeHref(), repoHref(BUSY_REPO), threadHref(MAIN_THREAD)])("%s says since when Discord can't be reached, and only then", async (hash) => {
+    const says = (since?: number | null): AppData => ({
+      ...fixtureData,
+      home: async (s) => ({ ...(await fixtureData.home(s)), discord_away_since: since }),
+      repo: async (name) => ({ ...(await fixtureData.repo(name))!, discord_away_since: since }),
+      thread: async (id, r) => ({ ...(await fixtureData.thread(id, r))!, discord_away_since: since }),
+    });
+    const line = /^Discord can\u2019t be reached since .*\d\d:\d\d\. Your sessions go on here\.$/;
+    await open(hash, says(Date.now() / 1000 - 300));
+    expect(screen.getAllByText(line)).toHaveLength(1);
+    cleanup();
+    await open(hash, says(null));
+    expect(screen.queryByText(line)).toBeNull();
+  });
 });
 
 describe("earlier messages", () => {

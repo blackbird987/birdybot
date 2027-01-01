@@ -37,6 +37,7 @@ from bot.engine.resolver import _resolver_in_flight
 from bot.engine.turn_lock import CANCELLED, HELD, WAITING, Holder, TurnLock
 from bot.platform.base import HUMAN_SOURCES, RequestContext
 from bot.platform.formatting import queued_button_specs
+from bot.platform.recording import only_now
 from bot.store import event_log
 
 log = logging.getLogger(__name__)
@@ -180,11 +181,12 @@ async def _make_room(bot: Bot, entry: PendingPrompt) -> None:
 async def _post_card(ctx: RequestContext, entry: PendingPrompt) -> None:
     """The "Queued" card in Discord. The message waits with or without it."""
     try:
-        msg_id = await ctx.messenger.send_text(
-            ctx.channel_id, QUEUED_TEXT,
-            buttons=queued_button_specs(entry.id, bool(ctx.runner.provider.supports_steer)),
-            silent=True,
-        )
+        with only_now():
+            msg_id = await ctx.messenger.send_text(
+                ctx.channel_id, QUEUED_TEXT,
+                buttons=queued_button_specs(entry.id, bool(ctx.runner.provider.supports_steer)),
+                silent=True,
+            )
     except Exception:
         log.warning("Could not post the queued card in %s", ctx.channel_id, exc_info=True)
         return
