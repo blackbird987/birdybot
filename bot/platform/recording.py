@@ -13,7 +13,9 @@ import asyncio
 import contextlib
 import inspect
 import logging
+import re
 from collections.abc import Awaitable, Callable, Iterable, Iterator
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -65,17 +67,88 @@ def record_sent(
     """One event for a text that went out as one or more messages.
 
     A messenger that could not post returns an empty id, so a missing one (or
-    none at all) means not everything arrived: ``delivered`` is false.
+    none at all) means not everything arrived: ``delivered`` is false. Of one that
+    Discord gets later (``Owed``) the event also keeps what has to go out, which
+    makes the log the list of what Discord still gets.
     """
     given = list(message_ids)
     ids = [str(i) for i in given if i]
     data = dict(data or {})
+    if owed := [i.piece for i in given if isinstance(i, Owed)]:
+        data |= {"late": True, "owed": owed}
     if len(ids) > 1:
         data["message_ids"] = ids
     if not ids or len(ids) < len(given):
         data["delivered"] = False
     event_log.record(kind, thread_id, body, message_id=ids[0] if ids else None,
                      data=data, **fields)
+    if owed:
+        note_owed(thread_id)
+
+
+# --- What Discord gets later ---------------------------------------------------
+#
+# See docs/design/discord-away.md. The copies are made by bot/discord/late_copies.py.
+
+
+class Owed(str):
+    """The id of a message that could not go out because Discord is away.
+
+    Empty, so whoever wants to do something with the message sees that there is
+    none. ``piece`` is what has to go out later, as plain data.
+    """
+    piece: dict
+
+    def __new__(cls, piece: dict) -> Owed:
+        owed = super().__new__(cls, "")
+        owed.piece = piece
+        return owed
+
+
+_A_PING = re.compile(r"\A<@!?\d+>(?:\n|\Z)|\n<@!?\d+>\Z")
+
+
+def owed_text(content: str | None, not_here: Iterable[str] = ()) -> Owed:
+    """*content* for later, without the line that would ping somebody, and the names
+    of what goes along only when Discord is there."""
+    piece: dict = {"content": _A_PING.sub("", content or "")}
+    if names := list(not_here):
+        piece["not_here"] = names
+    return Owed(piece)
+
+
+def is_away(exc: BaseException) -> bool:
+    """Whether this says that Discord can't be reached (``reach.DiscordAway``)."""
+    return getattr(exc, "away", False) is True
+
+
+@dataclass
+class LateCopies:
+    """What the one who makes the copies wants to hear and decides."""
+    owed: Callable[[str], None]
+    my_turn: Callable[[str], Awaitable[bool]]
+
+
+_late: LateCopies | None = None
+
+
+def set_late_copies(late: LateCopies | None) -> None:
+    global _late
+    _late = late
+
+
+def note_owed(thread_id: str | None) -> None:
+    if _late is not None and thread_id:
+        _late.owed(str(thread_id))
+
+
+async def may_send(thread_id: str | None) -> bool:
+    """Whether a message may go out now. Not when an earlier piece of the same event
+    or an earlier message in the thread still has to: then it goes behind that."""
+    block = _block.get()
+    if block is not None and block.open and any(isinstance(i, Owed) for i in block.ids):
+        return False
+    return _late is None or not thread_id or await _late.my_turn(str(thread_id))
 
 
 @dataclass
@@ -84,6 +157,7 @@ class Pieces:
     body: str = ""
     data: dict = field(default_factory=dict)
     ids: list[str | None] = field(default_factory=list)
+    open: bool = True
 
     def edited(self, result: Any) -> None:
         """Note what an edit in the block returned: False is one that failed.
@@ -93,6 +167,9 @@ class Pieces:
         """
         if result is False:
             self.data |= {"delivered": False, "unchanged": True}
+
+
+_block: ContextVar[Pieces | None] = ContextVar("one_event", default=None)
 
 
 @contextlib.contextmanager
@@ -107,6 +184,7 @@ def one_event(
     written even when a send raises, marked as not delivered.
     """
     pieces = Pieces(body, dict(data or {}))
+    token = _block.set(pieces)
     try:
         with event_log.covered():
             yield pieces
@@ -114,6 +192,8 @@ def one_event(
         pieces.data |= {"delivered": False, "error": type(exc).__name__}
         raise
     finally:
+        pieces.open = False
+        _block.reset(token)
         record_sent(kind, thread_id, pieces.body, pieces.ids, data=pieces.data, **fields)
 
 
@@ -123,13 +203,23 @@ async def send_line(channel: Any, text: str, *, repeats: str | None = None, **kw
     Raises what the send raises, so callers keep their own ``try``. A channel
     that returns no message is logged as not delivered and breaks nothing.
     ``repeats`` is the kind of event this line only says again for Discord, so
-    a reader that shows that event can leave the line out.
+    a reader that shows that event can leave the line out. While Discord is away
+    the line goes out later, and this returns None.
     """
     data = send_data(silent=kwargs.get("silent"))
     if repeats:
         data["repeats"] = repeats
     with one_event("message", str(getattr(channel, "id", "")) or None, text, data=data) as sent:
-        message = await channel.send(text, **kwargs)
+        try:
+            if not await may_send(str(getattr(channel, "id", "")) or None):
+                sent.ids.append(owed_text(text))
+                return None
+            message = await channel.send(text, **kwargs)
+        except Exception as exc:
+            if not is_away(exc) or not event_log.active():
+                raise
+            sent.ids.append(owed_text(text))
+            return None
         if (message_id := getattr(message, "id", None)) is not None:
             sent.ids.append(str(message_id))
     return message
@@ -320,10 +410,12 @@ def _describe(name: str, args: tuple, kwargs: dict) -> _Event | None:
 
 
 def _sent_ids(result: Any) -> list[str]:
+    if isinstance(result, Owed):
+        return [result]
     if isinstance(result, MessageHandle):
         result = result.get("message_id")
     if isinstance(result, (list, tuple)):
-        return [str(r) for r in result if r]
+        return [r if isinstance(r, Owed) else str(r) for r in result if r or isinstance(r, Owed)]
     return [str(result)] if result else []
 
 

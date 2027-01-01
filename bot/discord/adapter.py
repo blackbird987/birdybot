@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
+from collections.abc import Callable
 from pathlib import Path
 
 import aiohttp
@@ -17,8 +18,9 @@ from bot.discord.reach import DiscordAway
 from bot.platform.base import ButtonSpec, CardSpec, MessageHandle, PageSpec
 from bot.platform.formatting import FinalizeInfo
 from bot.platform.outgoing import text_to_send
-from bot.platform.recording import send_line
+from bot.platform.recording import Owed, may_send, owed_text, send_line
 from bot.platform.redact import redact_secrets
+from bot.store import event_log
 
 log = logging.getLogger(__name__)
 
@@ -162,6 +164,16 @@ _CARD_COLORS = {
 _CARD_IMAGE_MAX_BYTES = 8 * 1024 * 1024
 
 
+def _for_later(content: str | None, embed: discord.Embed | None, not_here: list[str]) -> Owed:
+    """The same message as plain data, for the copy that is made when Discord is back
+    (bot/discord/late_copies.py). Its buttons are left out."""
+    owed = owed_text(content, not_here)
+    if embed is not None:
+        shown = embed.to_dict()
+        owed.piece["embed"] = {k: shown[k] for k in ("title", "description", "color", "fields", "footer") if k in shown}
+    return owed
+
+
 def _card_image(card: CardSpec) -> discord.File | None:
     """The card's picture, ready to attach. None when there is none to show."""
     if not card.image_path:
@@ -230,6 +242,25 @@ class DiscordMessenger:
             return await self._resolve_channel(channel_id)
         except DiscordAway:
             return None
+
+    async def _deliver(
+        self, channel_id: str, *, upload: Callable[[], dict] | None = None,
+        not_here: list[str] | None = None, **message,
+    ) -> str:
+        """Send one message and return its id: "" in a channel that is gone, and an
+        ``Owed`` when Discord gets it later. ``upload`` reads what goes along, off the
+        event loop: filtering a multi-megabyte log takes a while."""
+        try:
+            if await may_send(channel_id):
+                channel = await self._resolve_channel(channel_id)
+                if not channel:
+                    return ""
+                files = await asyncio.to_thread(upload) if upload else {}
+                return str((await channel.send(**message, **files)).id)
+        except DiscordAway:
+            if not event_log.active():
+                raise   # nobody would know that it still has to go out
+        return _for_later(message.get("content"), message.get("embed"), not_here or [])
 
     async def send_thinking(
         self, channel_id: str, text: str,
@@ -308,16 +339,10 @@ class DiscordMessenger:
         silent: bool = False,
     ) -> str:
         """Send a text message."""
-        channel = await self._resolve_channel(channel_id)
-        if not channel:
-            return ""
-
-        view = _buttons_to_view(self._shown(channel_id, buttons))
-        msg = await channel.send(
-            content=_safe(text, limit=2000),
-            view=view, silent=silent,
+        return await self._deliver(
+            channel_id, content=_safe(text, limit=2000),
+            view=_buttons_to_view(self._shown(channel_id, buttons)), silent=silent,
         )
-        return str(msg.id)
 
     async def send_result(
         self, channel_id: str, text: str,
@@ -327,10 +352,6 @@ class DiscordMessenger:
         mention_user_id: str | None = None,
     ) -> str:
         """Send a result as a structured embed with inline fields."""
-        channel = await self._resolve_channel(channel_id)
-        if not channel:
-            return ""
-
         # Determine embed color from status + mode
         color = discord.Color.green()
         if metadata:
@@ -377,11 +398,10 @@ class DiscordMessenger:
         # Force non-silent when mentioning so the notification actually fires.
         mention_content = self.format_mention(mention_user_id) if mention_user_id else None
         effective_silent = False if mention_content else silent
-        msg = await channel.send(
-            content=mention_content, embed=embed, view=view,
+        return await self._deliver(
+            channel_id, content=mention_content, embed=embed, view=view,
             silent=effective_silent,
         )
-        return str(msg.id)
 
     async def send_card(
         self, channel_id: str, card: CardSpec,
@@ -394,9 +414,6 @@ class DiscordMessenger:
         A picture that is gone, too big or refused by Discord is left out, and
         the field about it too: no picture never means no card.
         """
-        channel = await self._resolve_channel(channel_id)
-        if not channel:
-            return ""
         file = _card_image(card)
         if file is None:
             card = card.without_image()
@@ -421,9 +438,9 @@ class DiscordMessenger:
         }
         if file is not None:
             embed.set_image(url=f"attachment://{file.filename}")
-            kwargs["file"] = file
+            kwargs |= {"file": file, "not_here": [file.filename]}
         try:
-            msg = await channel.send(**kwargs)
+            return await self._deliver(channel_id, **kwargs)
         except discord.HTTPException as exc:
             # Only when Discord refused it. After a fault of its own it may be there.
             if file is None or exc.status >= 500:
@@ -433,7 +450,6 @@ class DiscordMessenger:
             return await self.send_card(
                 channel_id, card.without_image(), buttons=buttons, silent=silent,
                 mention_user_id=mention_user_id)
-        return str(msg.id)
 
     @staticmethod
     def _build_finalize_embed(
@@ -584,47 +600,43 @@ class DiscordMessenger:
         self, channel_id: str, file_path: str, filename: str,
         caption: str | None = None,
     ) -> str:
-        channel = await self._resolve_channel(channel_id)
-        if not channel:
-            return ""
-
-        # Off the event loop: filtering a multi-megabyte log takes a while.
-        file = await asyncio.to_thread(_upload, file_path, filename)
-        msg = await channel.send(content=_redacted(caption), file=file)
-        return str(msg.id)
+        return await self._deliver(
+            channel_id, content=_redacted(caption),
+            upload=lambda: {"file": _upload(file_path, filename)}, not_here=[filename],
+        )
 
     async def send_files(
         self, channel_id: str, file_paths: list[str],
         caption: str | None = None,
     ) -> list[str]:
         """Batch upload — Discord takes up to 10 attachments per message."""
-        channel = await self._resolve_channel(channel_id)
-        if not channel or not file_paths:
+        if not (paths := file_paths[:10]):
             return []
-        files = [
-            await asyncio.to_thread(_upload, p, Path(p).name) for p in file_paths[:10]
-        ]
-        msg = await channel.send(content=_redacted(caption), files=files)
-        return [str(msg.id)]
+        names = [Path(p).name for p in paths]
+        sent = await self._deliver(
+            channel_id, content=_redacted(caption),
+            upload=lambda: {"files": [_upload(p, name) for p, name in zip(paths, names, strict=True)]},
+            not_here=names,
+        )
+        return [sent] if sent or isinstance(sent, Owed) else []
 
     async def send_page(self, channel_id: str, page: PageSpec) -> str:
         """One line, and the picture. Discord never gets the page itself: it would
         open outside the app, with nothing around it that holds it."""
-        channel = await self._resolve_channel(channel_id)
-        if not channel:
-            return ""
         title = discord_fmt.escape_discord(page.title)
         said = {"content": f"**{title}**: a page, opens in the app",
                 "allowed_mentions": discord.AllowedMentions.none(), "suppress_embeds": True}
         if page.picture_path:
+            path = page.picture_path
+            name = Path(path).name
             try:
-                file = await asyncio.to_thread(_upload, page.picture_path, Path(page.picture_path).name)
-                return str((await channel.send(**said, file=file)).id)
+                return await self._deliver(
+                    channel_id, **said, upload=lambda: {"file": _upload(path, name)}, not_here=[name])
             except (OSError, discord.HTTPException) as exc:
                 if isinstance(exc, discord.HTTPException) and exc.status >= 500:
                     raise   # it may be there
                 log.warning("A page goes out without its picture", exc_info=True)
-        return str((await channel.send(**said)).id)
+        return await self._deliver(channel_id, **said)
 
     def markdown_to_markup(self, md: str) -> str:
         """Discord uses markdown natively — pass through."""

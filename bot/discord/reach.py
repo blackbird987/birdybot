@@ -46,6 +46,8 @@ LINE_FAULTS = (OSError, aiohttp.ClientError, TimeoutError)
 class DiscordAway(discord.DiscordServerError):
     """Discord can't be reached. Behaves like its own 503 wherever one is caught."""
 
+    away = True   # for who may not know Discord (bot/platform/recording.py)
+
     def __init__(self, cause: str = "") -> None:
         super().__init__(
             SimpleNamespace(status=503, reason="Discord can't be reached"),  # type: ignore[arg-type]
