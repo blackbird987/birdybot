@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.82, Pages a session makes (2027-01-01)
+
 ### Added
 - **Pages in the app**: a card in the answer, which opens the page over the whole screen under the app's own bar. Close gets out at once, also of a page that fills the history, and of one that hangs as long as the browser runs the two apart (Chrome on a computer does, a phone was not measured). Escape does the same, except while the page has the keyboard, as after a tap in it. The browser's Back goes through the page's own steps first. A page never opens by itself. It needs the app's secure address (https).
 - **The choices of an answer stand under its page too**, as the same buttons, so designs can be compared and picked in one place.
