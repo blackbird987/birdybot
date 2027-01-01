@@ -847,7 +847,7 @@ async def run() -> int | None:
             stop_event.set()
             return
         log.info(
-            "Bot ready — PC: %s, CLI: %s, platforms: %s",
+            "Bot ready, PC: %s, CLI: %s, platforms: %s",
             config.PC_NAME, cli_version,
             ", ".join(name for name, _ in platform_tasks),
         )

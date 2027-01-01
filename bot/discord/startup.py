@@ -210,7 +210,7 @@ class StartupMixin:
         asyncio.create_task(self._warmup_then_refresh_lobby())
 
         # Periodic dashboard refresh (keeps usage data current)
-        # Guard: on_ready fires on every reconnect — don't create duplicates
+        # Guard: on_ready fires on every reconnect, so don't create duplicates
         existing = getattr(self, '_periodic_refresh_task', None)
         if not existing or existing.done():
             from bot.discord.dashboard import start_periodic_refresh
