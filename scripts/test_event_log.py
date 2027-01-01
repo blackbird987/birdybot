@@ -80,7 +80,7 @@ from bot.discord.forums import ThreadInfo  # noqa: E402
 from bot.engine import callbacks, instance_cmds, lifecycle, query, recap  # noqa: E402
 from bot.engine.directives import choices  # noqa: E402
 from bot.platform import recording, redact  # noqa: E402
-from bot.platform.base import ButtonSpec, CardSpec, MessageHandle, RequestContext  # noqa: E402
+from bot.platform.base import ButtonSpec, CardSpec, MessageHandle, PageSpec, RequestContext  # noqa: E402
 from bot.platform.recording import RecordingMessenger  # noqa: E402
 from bot.secret_detect import REMOVED  # noqa: E402
 from bot.services import audio  # noqa: E402
@@ -248,6 +248,9 @@ class FakeMessenger:
     async def send_files(self, channel_id, file_paths, caption=None):
         return [await self._send("send_files", channel_id, p) for p in file_paths]
 
+    async def send_page(self, channel_id, page):
+        return await self._send("send_page", channel_id, page)
+
     async def close_conversation(self, channel_id, *, skip_mention=False):
         await self._send("close_conversation", channel_id)
 
@@ -322,7 +325,7 @@ def test_inert() -> None:
     for path in [*(ROOT / "bot").rglob("*.py"), *(ROOT / "scripts").glob("*.py")]:
         # The harnesses that start it, each on a temp file.
         if path.name in ("test_event_log.py", "test_drain_queue.py", "test_app_inbox.py", "_app_world.py",
-                         "test_first_post.py", "test_nothing_new.py", "test_account_login.py"):
+                         "test_first_post.py", "test_nothing_new.py", "test_account_login.py", "test_page_directive.py"):
             continue
         text = path.read_text(encoding="utf-8")
         if "event_log" not in text:
@@ -569,6 +572,8 @@ async def test_wrapper() -> None:
         "delete_message": ((T, "77"), {}),
         "send_file": ((T, str(photo), "photo.png"), {"caption": "look"}),
         "send_files": ((T, [str(photo), str(photo)]), {}),
+        "send_page": ((T, PageSpec("Low tide", "tides.html", 9, file_store.Kept("c" * 32, "page"), scripts=True,
+                                   picture_path=str(photo))), {}),
         "close_conversation": ((T,), {"skip_mention": True}),
     }
     check(set(calls) == set(recording._DESCRIBE), "every recorded call is tested here")
@@ -578,7 +583,7 @@ async def test_wrapper() -> None:
             results[name] = await getattr(messenger, name)(*args, **kwargs)
     by_name = dict(zip(calls, log.events))
     check(kinds(log.events) == ["message", "result", "card", "progress", "edit", "progress",
-                                "buttons_removed", "delete", "file", "file", "closed"],
+                                "buttons_removed", "delete", "file", "file", "file", "closed"],
           "one event per call", kinds(log.events))
     check(inner.names() == [n for n in calls for _ in range(2 if n == "send_files" else 1)],
           "every call reaches the messenger once")
@@ -606,6 +611,11 @@ async def test_wrapper() -> None:
           "a file by name and size", e)
     check(str(TMP) not in json.dumps(log.events), "and never by its local path")
     check(ids_of(by_name["send_files"]) == results["send_files"], "several files keep all their ids")
+    e = by_name["send_page"]
+    check(e["body"] == "" and e["data"]["files"] == [
+        {"name": "photo.png", "size": 5}, {"name": "tides.html", "size": 9, "title": "Low tide", "scripts": True}]
+        and e["data"]["copies"][-1] == {"at": 1, "id": "c" * 32, "kind": "page"},
+        "a page behind its picture, with its own copy", e)
 
     print("a send that fails")
     boom = RuntimeError("Discord is down")
@@ -2024,6 +2034,20 @@ def test_purge() -> None:
               "what is left is an event, and it says so and not that a file stayed", (out, err))
         check(late.id not in json.dumps([list(r) for r in rows_of(with_files)]) and alone.id not in json.dumps([list(r) for r in rows_of(with_files)]),
               "(neither was ever named)")
+
+    print("the purge: a page")
+    with keeping_files() as folder:
+        store = file_store.current()
+        about = [{"name": "tides.html", "title": "Marigold", "scripts": True}]
+        pages = [store.keep(html, kind="page") for html in (f"<p>{PLAIN}</p>".encode(), b"<p>nothing here</p>", b"<p>nor here</p>")]
+        with_pages = leaky_log(*(("", {"files": about, "copies": [page.data(0)]}) for page in pages))
+        folder.rename(with_pages.parent / "files")
+        here = with_pages.parent / "files"
+        code, out, _ = run_purge(with_pages, secret="PLAIN")
+        check(code == purge.DONE and names_in(here) == {f"{page.id}.page" for page in pages[1:]}, "a key that is only in the page takes the page with it", (out, names_in(here)))
+        check("Marigold" not in rows_of(with_pages)[1][9] and "Marigold" in rows_of(with_pages)[2][9], "and its title, and no other", rows_of(with_pages))
+        code, _, _ = run_purge(with_pages, event=3)
+        check(code == purge.DONE and names_in(here) == {f"{pages[2].id}.page"} and "Marigold" not in rows_of(with_pages)[2][9], "one goes by its event too", names_in(here))
 
     print("the purge: refused, and nothing changed")
     path = leaky_log((f"use {PLAIN} and {SHORT}", {}))

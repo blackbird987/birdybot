@@ -96,7 +96,8 @@ index yet (exit 3), and a page that has to come from Discord.
 ## What is a row
 
 From the log: what somebody said with the names of its files, an answer with its error,
-a message or card of the bot, and the names of files a session sent. Not: prompts the bot
+a message or card of the bot, the names of files a session sent, and the titles of its pages
+(not what is in them, nor their file names). Not: prompts the bot
 wrote itself, states of a run, buttons, a tap said over again, what was purged, and runs
 that found nothing new. From before the log: every text that the app shows, with its pieces
 joined first, so a sentence across a cut is found.

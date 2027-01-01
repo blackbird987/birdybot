@@ -439,7 +439,9 @@ IN_THE_APP: dict[str, str] = {
 }
 
 # Which build of leave-discord.md, and what of it.
-PLANNED: dict[str, tuple[int, str]] = {}
+PLANNED: dict[str, tuple[int, str]] = {
+    "[page]": (10, "the card of a page a session made, and the page itself"),
+}
 
 NO_PLAN: dict[str, str] = {
     "auth:sync": "a login from the other machine; its message does not say which account it is of, so nothing can "

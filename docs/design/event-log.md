@@ -211,6 +211,9 @@ or not at all, mode 0600, an id that means nothing, never a path in the event. W
   same filter, both ways. It is nowhere else, not in Discord either, so it does not go by age:
   only by a limit of its own, 1 GB for all pages, oldest first. It may take 10 seconds to
   keep, and one that could not be kept counts as not handed over.
+- **Its event is a `file` event**: the picture first, if it has one, then the page with its file
+  name, its `title`, and `scripts` when it may run any. When the message could not be sent the
+  copy goes again, and the event stays as `delivered: false`, which opens nothing.
 
 
 ## Live state
@@ -277,7 +280,8 @@ systemctl --user start claude-bot.service
   cannot be removed the text stays too, so the next run still knows which it was.
 - **`--secret` looks inside the text files too**, and an event whose file holds the key is
   emptied like one whose words do. A copy that belongs to no event goes as well when it
-  holds the key.
+  holds the key. A page counts as text, also where the key stands in it the way HTML writes it
+  (`&amp;`).
 - **Never automatic.** Nothing in the bot calls it.
 
 Limits:

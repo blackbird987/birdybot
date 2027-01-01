@@ -349,6 +349,10 @@ def main() -> int:
             except Exception:
                 traceback.print_exc()
                 check(False, f"{test.__name__} crashed")
+        # A store that stops does not wait for its thread, so that one gets a moment here.
+        for thread in threading.enumerate():
+            if thread is not threading.main_thread():
+                thread.join(2)
         check(threading.active_count() == 1 or all(t.name.startswith("pictures") or t is threading.main_thread() for t in threading.enumerate()),
               "nothing is left running", threading.enumerate())
     finally:

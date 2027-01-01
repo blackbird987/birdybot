@@ -43,7 +43,7 @@ from bot.engine.resolver import (
 )
 
 if TYPE_CHECKING:
-    from bot.engine.images import ImageFailure
+    from bot.engine.images import Trouble
 
 log = logging.getLogger(__name__)
 
@@ -517,12 +517,14 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
             except Exception:
                 log.debug("invalidate_prime callback raised", exc_info=True)
 
-        # [BOT_CMD: /image] — pictures go up first so the result embed (and its
+        # [BOT_CMD: /image] and /page: these go up first so the result embed (and its
         # buttons) stays the last thing in the thread.
-        image_failures: list[ImageFailure] = []
+        troubles: list[Trouble] = []
         if result.result_text and not result.is_error:
             from bot.engine.images import deliver_images
-            image_failures = (await deliver_images(ctx, result.result_text, inst)).failures
+            from bot.engine.pages import deliver_pages
+            troubles = (await deliver_images(ctx, result.result_text, inst)).failures
+            troubles += await deliver_pages(ctx, result.result_text, inst)
 
         # Displayed copy only — directives collapse to one subtext line each
         # (parity with the background path in lifecycle.run_instance, which has
@@ -565,11 +567,11 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
             # [BOT_CMD: /wake] or /watch directive; else reset the runaway counter.
             # The raw result text is passed so the directive can be parsed, and so
             # a promise to report back with nothing armed can be nudged once.
-            # Images that failed to post ride along so the session finds out.
+            # Images and pages that failed to post ride along so the session finds out.
             # Not for a run somebody stopped: what it promised was stopped with it.
             if not result.killed_intentionally:
                 await lifecycle.check_wake_request(ctx, inst, final_text=result.result_text,
-                                                   image_failures=image_failures)
+                                                   troubles=troubles)
     except asyncio.CancelledError:
         # Shutdown cancelled the turn. A finished run is recorded with its real
         # outcome; one still running is marked interrupted, as run_instance does.

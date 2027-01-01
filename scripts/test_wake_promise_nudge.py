@@ -151,10 +151,10 @@ class _Inst:
 
 
 def _run(text, *, source="user_message", branch=None, warn=False, nudge=0,
-         watch=None, pending_wake=None, image_failures=None):
+         watch=None, pending_wake=None, troubles=None):
     ctx = _Ctx(source, nudge=nudge, store=_Store(watch=watch, pending_wake=pending_wake))
     asyncio.run(check_wake_request(ctx, _Inst(branch, warn), final_text=text,
-                                   image_failures=image_failures))
+                                   troubles=troubles))
     return ctx
 
 
@@ -343,13 +343,13 @@ _check("unattended dead-end still re-invoked", len(c.store.wakes) == 1)
 # re-invoke the session under the same shared nudge cap.
 from types import SimpleNamespace  # noqa: E402
 
-from bot.engine.images import ImageFailure  # noqa: E402
+from bot.engine.images import Trouble  # noqa: E402
 
-_FAILED = [ImageFailure("out/motion.gif", "Discord upload failed (HTTPException)")]
+_FAILED = [Trouble("out/motion.gif", "Discord upload failed (HTTPException)")]
 _SHARED = "Here are the clips."
 
 print("Failed images on a clean turn -> the session is re-invoked with the list")
-c = _run(_SHARED, image_failures=_FAILED)
+c = _run(_SHARED, troubles=_FAILED)
 _check("exactly one wake scheduled", len(c.store.wakes) == 1)
 _check("it names the image and the reason",
        c.store.wakes and "`out/motion.gif`" in c.store.wakes[0]
@@ -359,25 +359,25 @@ _check("user told it is being retried",
        any("retry the images" in s for s in c.messenger.sent))
 
 print("No failures -> nothing changes")
-c = _run(_SHARED, image_failures=[])
+c = _run(_SHARED, troubles=[])
 _check("nothing scheduled", len(c.store.wakes) == 0 and not c.messenger.sent)
 
 print("Failed images plus a promise -> one nudge answers both")
-c = _run(_SHARED + " " + _PROMISE, image_failures=_FAILED)
+c = _run(_SHARED + " " + _PROMISE, troubles=_FAILED)
 _check("one wake", len(c.store.wakes) == 1)
 _check("carrying the image list and the promise nudge",
        c.store.wakes and "motion.gif" in c.store.wakes[0]
        and _PROMISE_NUDGE_PROMPT in c.store.wakes[0])
 
 print("Failed images while this turn armed a wake -> the note rides on it")
-c = _run(_wake_txt, image_failures=_FAILED)
+c = _run(_wake_txt, troubles=_FAILED)
 _check("still exactly one wake", len(c.store.wakes) == 1)
 _check("the real prompt, with the image note in front",
        c.store.wakes and "check the deploy status" in c.store.wakes[0]
        and c.store.wakes[0].index("motion.gif") < c.store.wakes[0].index("check the deploy"))
 
 print("Failed images while this turn armed a watch -> the note rides on it")
-c = _run(_watch_txt, image_failures=_FAILED)
+c = _run(_watch_txt, troubles=_FAILED)
 _check("watch armed, no extra wake",
        len(c.store.watches) == 1 and len(c.store.wakes) == 0)
 _check("the watch prompt carries the note",
@@ -386,7 +386,7 @@ _check("the watch prompt carries the note",
 
 print("Failed images with a watch armed by an earlier turn -> folded, not superseded")
 _old_watch = SimpleNamespace(prompt="read the bench log")
-c = _run(_SHARED, image_failures=_FAILED, watch=_old_watch)
+c = _run(_SHARED, troubles=_FAILED, watch=_old_watch)
 _check("no wake added", len(c.store.wakes) == 0)
 _check("the earlier watch now carries the note",
        "motion.gif" in _old_watch.prompt and "read the bench log" in _old_watch.prompt
@@ -394,26 +394,26 @@ _check("the earlier watch now carries the note",
 
 print("Failed images with a wake pending from an earlier turn -> folded")
 _old_wake = SimpleNamespace(prompt="check CI")
-c = _run(_SHARED, image_failures=_FAILED, pending_wake=_old_wake)
+c = _run(_SHARED, troubles=_FAILED, pending_wake=_old_wake)
 _check("no wake added", len(c.store.wakes) == 0)
 _check("the pending wake carries the note",
        "motion.gif" in _old_wake.prompt and "check CI" in _old_wake.prompt)
 
 print("Failed images with only a recurring nudge row -> it is left alone")
 _recurring = SimpleNamespace(prompt="daily standup", is_recurring=True)
-c = _run(_SHARED, image_failures=_FAILED, pending_wake=_recurring)
+c = _run(_SHARED, troubles=_FAILED, pending_wake=_recurring)
 _check("recurring row untouched", _recurring.prompt == "daily standup")
 _check("the session is re-invoked instead",
        len(c.store.wakes) == 1 and "motion.gif" in c.store.wakes[0])
 
 print("Failed images from a build/worktree session -> notice, never a wake")
-c = _run(_SHARED, image_failures=_FAILED, branch="claude-bot/t-1")
+c = _run(_SHARED, troubles=_FAILED, branch="claude-bot/t-1")
 _check("nothing scheduled", len(c.store.wakes) == 0)
 _check("user told to ask for them again",
        any("ask it to share them again" in s for s in c.messenger.sent))
 
 print("Failed images past the nudge cap -> stop notice, no loop")
-c = _run(_SHARED, image_failures=_FAILED, nudge=config.MAX_CONSEC_NUDGES)
+c = _run(_SHARED, troubles=_FAILED, nudge=config.MAX_CONSEC_NUDGES)
 _check("no further nudge", len(c.store.wakes) == 0)
 _check("stop notice surfaced", any("Stopped after" in s for s in c.messenger.sent))
 
@@ -421,7 +421,7 @@ print("Failed images while this turn's watch could not be armed -> still nudged"
 _saved_max = config.WATCH_MAX_ACTIVE
 config.WATCH_MAX_ACTIVE = 0
 try:
-    c = _run(_watch_txt, image_failures=_FAILED)
+    c = _run(_watch_txt, troubles=_FAILED)
 finally:
     config.WATCH_MAX_ACTIVE = _saved_max
 _check("no watch armed", len(c.store.watches) == 0)
@@ -429,12 +429,12 @@ _check("the session is still re-invoked with the list",
        len(c.store.wakes) == 1 and "motion.gif" in c.store.wakes[0])
 
 print("Failed images with a /wake that has no body (not a wake) -> still nudged")
-c = _run('[BOT_CMD: /wake delay=300 reason="x"]', image_failures=_FAILED)
+c = _run('[BOT_CMD: /wake delay=300 reason="x"]', troubles=_FAILED)
 _check("one wake carrying the list",
        len(c.store.wakes) == 1 and "motion.gif" in c.store.wakes[0])
 
 print("Failed images on an unattended dead-end -> one nudge carries both")
-c = _run("Next I'll read the roadmap.", source="cooldown", image_failures=_FAILED)
+c = _run("Next I'll read the roadmap.", source="cooldown", troubles=_FAILED)
 _check("one wake", len(c.store.wakes) == 1)
 _check("image note plus the dead-end nudge",
        c.store.wakes and "motion.gif" in c.store.wakes[0]

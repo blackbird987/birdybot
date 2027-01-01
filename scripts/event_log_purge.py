@@ -44,6 +44,7 @@ import _bootstrap  # noqa: F401  -- relaunches under .venv if deps are missing
 
 import argparse
 import contextlib
+import html
 import json
 import os
 import sqlite3
@@ -184,8 +185,8 @@ def _older_matches(conn: sqlite3.Connection, holds: Callable[[str], bool], messa
 
 
 def _forms(value: str) -> list[str]:
-    """The value as it is, and as it looks inside JSON."""
-    return list({value, json.dumps(value, ensure_ascii=False)[1:-1]})
+    """The value as it is, as it looks inside JSON, and inside a page a session made."""
+    return list({value, json.dumps(value, ensure_ascii=False)[1:-1], html.escape(value), html.escape(value, quote=False)})
 
 
 def _matcher(forms: list[str]) -> Callable[[str], bool]:

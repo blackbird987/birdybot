@@ -119,13 +119,13 @@ def _render_directive_chip(verb: str, args: str) -> str | None:
     """One-line summary of a directive: which command, its params, and why.
 
     Returns None when the directive should vanish from the displayed copy
-    entirely (``/image`` — the uploaded picture IS the visible outcome, so a
-    chip describing it is pure duplicate noise).
+    entirely (``/image`` and ``/page``: what was posted IS the visible outcome,
+    so a chip describing it is pure duplicate noise).
     """
     kv = directive_kv(args)
     parts: list[str] = []
 
-    if verb in ("image", "choices", "suggest"):
+    if verb in ("image", "page", "choices", "suggest"):
         # /choices: the buttons on the card are the visible outcome, and the
         # prose already names every option. /suggest: it stands in the app's
         # message field and nowhere else.

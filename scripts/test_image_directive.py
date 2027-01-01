@@ -25,10 +25,10 @@ from bot.engine.images import (  # noqa: E402
     MAX_FILES_PER_MESSAGE,
     MAX_MESSAGE_BYTES,
     MAX_IMAGES_PER_RESPONSE,
-    ImageFailure,
+    Trouble,
     Upload,
     deliver_images,
-    failure_note,
+    trouble_note,
     pack_messages,
     parse_image_directives,
     resolve_image,
@@ -296,7 +296,7 @@ def main() -> int:
     check("an upload that posted nothing counts as failed, not sent",
           out.sent == 1 and len(out.failures) == 2, repr(out))
 
-    note = failure_note([ImageFailure("out/a.gif", "too large (9.1 MB, limit 8 MB)")])
+    note = trouble_note([Trouble("out/a.gif", "too large (9.1 MB, limit 8 MB)")])
     check("the session's note names the path and the reason",
           "`out/a.gif`" in note and "too large" in note, note)
     check("the note tells it to share again with the directive",

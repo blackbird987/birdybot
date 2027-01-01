@@ -1422,6 +1422,81 @@
    ]
   },
   {
+   "name": "a page by its title",
+   "events": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "kind": "file",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "files": [
+       {
+        "name": "quay.png",
+        "size": 20
+       },
+       {
+        "name": "tides.html",
+        "size": 10,
+        "title": "Low tide, three ways / first try",
+        "scripts": true
+       }
+      ],
+      "copies": [
+       {
+        "at": 1,
+        "id": "cccccccccccccccccccccccccccccccc",
+        "kind": "page"
+       }
+      ]
+     }
+    }
+   ],
+   "said": [
+    {
+     "id": 1,
+     "who": "bot",
+     "text": "quay.png\nLow tide, three ways / first try"
+    }
+   ],
+   "public": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "thread_id": "900000001",
+     "kind": "file",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "files": [
+       {
+        "name": "quay.png",
+        "size": 20
+       },
+       {
+        "name": "tides.html",
+        "size": 10,
+        "title": "Low tide, three ways / first try",
+        "open": "page"
+       }
+      ],
+      "pictures": [
+       {
+        "at": 0
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
    "name": "a message with files",
    "events": [
     {

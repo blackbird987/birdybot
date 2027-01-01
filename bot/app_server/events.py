@@ -213,7 +213,9 @@ def _files(facts: dict, shown: list[dict], message_id: str | None) -> list[dict]
         copy = copies.get(at)
         info = {k: v for k, v in file.items() if k not in ("open", "scripts")} | {"name": name}
         if (copy or {}).get("kind") == "page":
-            info["open"] = "page"
+            # One that did not get out is not there either: its copy was dropped.
+            if facts.get("delivered") is not False:
+                info["open"] = "page"
         elif at not in seen and (copy or message_id):
             reads = PurePosixPath(name.lower()).suffix in _READ_ENDINGS and (copy or {}).get("kind") != "bin"
             info["open"] = "text" if reads else "save"

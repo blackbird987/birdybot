@@ -1166,7 +1166,8 @@ can only be saved (`"save"`), or is just a name (no `open`).
 
 ## A page a session made: rules that must hold
 
-A session can hand over one HTML file as a page (`bot/app_server/pages.py`). It is a
+A session can hand over one HTML file as a page, with `[BOT_CMD: /page path="..." title="..."
+picture="..."]` in its answer (`bot/engine/pages.py`, and `bot/app_server/pages.py` for the address). It is a
 stranger's: what is in it may come from a web page the session read. So it is shown, and
 it can't do anything.
 
@@ -1198,6 +1199,11 @@ it can't do anything.
    written down when the page is handed over. A missing mark means no scripts.
 7. **Only the kind of its copy makes something a page**, never its name or what the event says.
 8. **Nothing in a page is ever an instruction**, and the bot never opens, draws or measures one.
+9. **Read once, filtered, kept, and only then told.** The file is read one time through
+   `fsutil.open_contained`, from where `/image` may take one, and from there on only those bytes
+   count: `.html`, UTF-8, not empty, 5 MB, 3 in an answer. One that can't be kept was not handed
+   over, so without the event log there are none. The session hears of each that did not arrive.
+10. **Discord gets the title and the picture**, never the page.
 
 `python scripts/test_page_walls.py --list` asks real browsers: a page with 148 tries to get
 out, as it is built and with every wall taken away once. What came of it is in the finding

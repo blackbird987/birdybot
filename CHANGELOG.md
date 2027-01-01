@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **A session can hand over a page**: one HTML file with everything in it, for what words or a picture can't show. Discord gets its title and, when there is one, its picture. The bot keeps the page itself, with stored keys taken out. When a page does not arrive, or arrives without something, the session is told why. Searching finds it by its title.
 - **The walls for a page a session makes.** The app's server can hand one out to one device, once, within a minute, without the login in reach. It goes with rules that take away its storage, its way to the network and its way out of its frame. In a browser that can't keep a page off the network it is shown without its scripts.
 - **A hostile page as a test** (`scripts/test_page_walls.py`): 148 ways to get out, tried in every browser on the machine, as built and with every wall taken away once.
 
