@@ -154,6 +154,17 @@ def test_words() -> None:
     check("BOT_CMD" not in shown and "tides" not in shown and "Before" in shown and "after" in shown, "it is not in what the owner reads", shown)
 
 
+def test_told() -> None:
+    print("what a session is told about it")
+    told = config.BOT_CONTEXT.split("Handing over a page:")[1].split("\nOne-tap answers:")[0]
+    example = next(line for line in told.splitlines() if line.startswith("[BOT_CMD: /page"))
+    _, kv = pages.parse_page_directives(example)[0]
+    check(set(kv) == {"path", "title", "picture"}, "the example works, with everything there is", kv)
+    limits = (*pages.PAGE.endings, f"{pages.PAGE.max_bytes // 1_000_000} MB", f"{pages.MAX_PAGES_PER_RESPONSE} per response")
+    check(all(one in told for one in limits), "the limits are the real ones", limits)
+    check("/choices" in told and "without its scripts" in told, "a question stays in the answer, and it has to read without scripts")
+
+
 # --- One that goes through ---
 
 
@@ -402,7 +413,7 @@ def test_git() -> None:
 
 def main() -> int:
     try:
-        for test in (test_words, test_arrives, test_branch, test_refused, test_who, test_keeping, test_hints, test_purge, test_git):
+        for test in (test_words, test_told, test_arrives, test_branch, test_refused, test_who, test_keeping, test_hints, test_purge, test_git):
             try:
                 test()
             except Exception:
