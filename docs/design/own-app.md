@@ -545,6 +545,16 @@ field. `scripts/test_branched_from.py`
   take all of it. Anything else has only "Save".
 - The installed apps cannot save a file, so there it says to open the bot in the browser.
 
+**Pages a session made** (`app/src/components/made-page.tsx`)
+
+- A card in the answer with the title, and the picture when there is one. That picture belongs to
+  the card, so it is not in the row of pictures once more.
+- A tap opens it over the whole screen, under a bar of the app with the title, "Made by this
+  session" and Close. The bar is never the page's, so it is always clear whose words those are.
+- Choices that are still open stand under it as well: the same buttons as in the answer. What was
+  picked stands there as one line.
+- It says why when a page has no moving parts, and when it can't be opened at all.
+
 **Older messages** (`app/src/lib/older.ts`)
 
 - What was said before the log began is read when the owner asks, about 50 at a time, above

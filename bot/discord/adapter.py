@@ -13,7 +13,7 @@ import discord
 from bot.discord import formatter as discord_fmt
 from bot.discord import mirror
 from bot.discord.formatter import apply_discord_safety
-from bot.platform.base import ButtonSpec, CardSpec, MessageHandle
+from bot.platform.base import ButtonSpec, CardSpec, MessageHandle, PageSpec
 from bot.platform.formatting import FinalizeInfo
 from bot.platform.outgoing import text_to_send
 from bot.platform.recording import send_line
@@ -597,6 +597,23 @@ class DiscordMessenger:
         ]
         msg = await channel.send(content=_redacted(caption), files=files)
         return [str(msg.id)]
+
+    async def send_page(self, channel_id: str, page: PageSpec) -> str:
+        """One line, and the picture. Discord never gets the page itself: it would
+        open outside the app, with nothing around it that holds it."""
+        channel = await self._resolve_channel(channel_id)
+        if not channel:
+            return ""
+        title = discord_fmt.escape_discord(page.title)
+        said = {"content": f"**{title}**: a page, opens in the app",
+                "allowed_mentions": discord.AllowedMentions.none(), "suppress_embeds": True}
+        if page.picture_path:
+            try:
+                file = await asyncio.to_thread(_upload, page.picture_path, Path(page.picture_path).name)
+                return str((await channel.send(**said, file=file)).id)
+            except (OSError, discord.HTTPException):
+                log.warning("A page goes out without its picture", exc_info=True)
+        return str((await channel.send(**said)).id)
 
     def markdown_to_markup(self, md: str) -> str:
         """Discord uses markdown natively — pass through."""

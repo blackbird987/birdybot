@@ -54,7 +54,7 @@ export function usePicture(threadId: string, { event, at }: PicturePlace, wanted
 }
 
 /** Whether it came close to the screen, by now. */
-function useNear(of: RefObject<Element | null>): boolean {
+export function useNear(of: RefObject<Element | null>): boolean {
   const [near, setNear] = useState(typeof IntersectionObserver === "undefined");
   useEffect(() => {
     if (near || !of.current) return;

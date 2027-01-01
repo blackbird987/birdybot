@@ -271,6 +271,18 @@ def _send_files(a: dict) -> _Event:
                   pictures=[(at, Path(p)) for at, p in enumerate(a["file_paths"])], sends=True)
 
 
+def _send_page(a: dict) -> _Event:
+    page = a["page"]
+    shown = [Path(page.picture_path)] if page.picture_path else []
+    entry = {"name": page.name, "size": page.size, "title": page.title}
+    if page.scripts:
+        entry["scripts"] = True
+    return _Event("file", a["channel_id"], "", {
+        "files": [*(_file_data(str(p)) for p in shown), entry],
+        "copies": [page.copy.data(len(shown))],
+    }, pictures=list(enumerate(shown)), sends=True)
+
+
 def _close_conversation(a: dict) -> _Event:
     return _Event("closed", a["channel_id"])
 
@@ -286,6 +298,7 @@ _DESCRIBE: dict[str, Callable[[dict], _Event]] = {
     "delete_message": _delete_message,
     "send_file": _send_file,
     "send_files": _send_files,
+    "send_page": _send_page,
     "close_conversation": _close_conversation,
 }
 _SIGNATURES = {name: inspect.signature(getattr(Messenger, name)) for name in _DESCRIBE}
@@ -363,6 +376,8 @@ async def _keep_copies(event: _Event) -> None:
     # Each takes what the other leaves, so they can look at the same time.
     pictures, files = await asyncio.gather(
         picture_store.copies(event.pictures), file_store.copies(event.pictures))
+    # A page brought its own copy along.
+    files += event.data.get("copies", [])
     event.data |= {k: v for k, v in (("pictures", pictures), ("copies", files)) if v}
 
 

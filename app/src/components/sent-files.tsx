@@ -4,11 +4,12 @@ import type { FileInfo } from "../../contract";
 import { useData } from "../lib/data";
 import type { ContentItem } from "../lib/fold";
 import { bytes } from "../lib/format";
-import { type NotThere, whyNotThere } from "../lib/gallery";
+import { isPage, type NotThere, pageShot, whyNotThere } from "../lib/gallery";
 import type { PicturePlace } from "../lib/router";
 import { canSave, saveAs, SHOWN_CHARS } from "../lib/sent-files";
 import { CopyButton } from "./copy-button";
 import { GalleryContext } from "./gallery";
+import { MadePageContext, PageCard } from "./made-page";
 import { Sheet, useSheet } from "./sheet";
 import { Button } from "./ui/button";
 
@@ -162,6 +163,7 @@ function OtherFile({ threadId, place, name, children }: {
 /** A file in a message: a way to it where the bot has one, else its name. */
 export function SentFile({ item, at, file }: { item: ContentItem; at: number; file: FileInfo }) {
   const threadId = use(GalleryContext);
+  const pages = use(MadePageContext);
   const { name, open } = file;
   const line = file.size === undefined ? "" : bytes(file.size);
   const says = (
@@ -171,6 +173,13 @@ export function SentFile({ item, at, file }: { item: ContentItem; at: number; fi
     </span>
   );
   const place = { event: item.id, at };
+  if (threadId !== null && pages && isPage(file)) {
+    return (
+      <li>
+        <PageCard threadId={threadId} title={file.title || name} shot={pageShot(item)} open={() => pages.open({ place, title: file.title || name })} />
+      </li>
+    );
+  }
   if (threadId !== null && open === "text") {
     return (
       <li>

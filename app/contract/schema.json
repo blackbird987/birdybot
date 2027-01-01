@@ -1246,6 +1246,30 @@
       "additionalProperties": false,
       "description": "A project that is opened on Home: the newest sessions in it, and everything else that is active. Without the pinned ones, those come with Home itself."
     },
+    "PageTicket": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string",
+          "description": "From the root of the bot. Good for one load, by a frame of this app and within a minute."
+        },
+        "scripts": {
+          "type": "string",
+          "enum": [
+            "on",
+            "browser",
+            "session"
+          ],
+          "description": "What the page comes with: its scripts, or none because this `browser` can't keep them in, or because a `session` like the one that made it gets none."
+        }
+      },
+      "required": [
+        "address",
+        "scripts"
+      ],
+      "additionalProperties": false,
+      "description": "The way into one page a session made, from `POST threads/{id}/events/{event}/pages/{at}/ticket` (`at` counts from 0 in the `files` of that event)."
+    },
     "BranchEntry": {
       "type": "object",
       "properties": {
@@ -3170,9 +3194,14 @@
           "type": "string",
           "enum": [
             "text",
-            "save"
+            "save",
+            "page"
           ],
-          "description": "There where the app can get it, from `threads/{id}/events/{event}/files/{at}` (`at` counts from 0 in `files`). `text` is one to read in the app, always as plain text. Without it there is only the name."
+          "description": "There where the app can get it, from `threads/{id}/events/{event}/files/{at}` (`at` counts from 0 in `files`). `text` is one to read in the app, always as plain text. A `page` has its own way in (`PageTicket`). Without it there is only the name."
+        },
+        "title": {
+          "type": "string",
+          "description": "Of a page a session made: what stands on its card, in place of the name."
         }
       },
       "required": [

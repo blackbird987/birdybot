@@ -475,8 +475,10 @@ Done when: that count is reported and the comparison has no differences that are
 
 ## Build 9. Search
 
-Status: built 2026-12-31. The first build of the index on the real data, and `scripts/search_check.py` next to the running
-bot, come after the merge.
+Status: built and live since 1 January 2027 at 00:53. The first index took about 95 s and is 87 MB, with 89,464 texts of
+4,122 sessions. Of 440 random sentences, 436 were found on the real data. The other four were one fault, repaired with
+build 10: an old answer was read again without the messages around it, which say that it is one. Over the whole copy that
+hid 1,302 of the 3,726 texts that are in more than one message, and 10,163 more were found under the bot's name.
 
 1. One search over everything: names of sessions, messages from both stores, all projects or one. SQLite's own full-text
    search, in its own file that can be thrown away and rebuilt; a purge rebuilds it.
@@ -505,6 +507,21 @@ Done when: 20 known sentences are found and open at the right place, and a purge
   (about 250) and a seldom word in one project (about 205). The figures are in the finding.
 
 ## Build 10. Pages a session makes
+
+Status: done in the build of 1 January 2027. The page that tries to get out gets nowhere, in the four browsers of this
+machine. Not tried on a real phone.
+
+As built, where it differs:
+
+- **The sandbox and the content policy were not enough.** They let WebRTC and the lookup of a name through. A newer header,
+  `Connection-Allowlist`, closes both, and only Chromium has it, from version 152 on. So the scripts of a page run only
+  there. Every other browser shows the page without its moving parts, and the app says so.
+- **Nothing opens in a tab.** The address answers only to a frame, so opening it in a tab gives one line of text.
+- **Only over https.** A browser tells a server what a request is for only on a secure address, and the point above needs that.
+- Where that header does nothing, `<link>` and `<iframe>` are taken out of the page too: without any script they still called out.
+- A page of a session that is confined, or that a guest had a part in, never gets scripts.
+- The browser's Back goes through the steps a page made before it closes the page. Close closes it at once, and so does Escape while the app has the keyboard.
+- At most three pages in an answer, 5 MB each. Search finds one by its title.
 
 A session can put a page in its answer that Discord could never show: designs side by side, a chart that can be tapped, a
 report with folds.

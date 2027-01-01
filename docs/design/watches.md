@@ -227,7 +227,7 @@ attributes them to `WAKE_GUIDANCE`, so `/evals` names the block that was
 supposed to prevent it.
 Harness: `python scripts/test_wake_promise_nudge.py`
 
-### Images that did not post reach the session
+### Images and pages that did not post reach the session
 
 `images.deliver_images` posts a turn's `[BOT_CMD: /image]` pictures after the
 turn has ended, so a refused or failed upload used to reach only Discord: the
@@ -238,7 +238,7 @@ session's reply said the picture was there, and its next turn believed it
   the images across messages under `MAX_MESSAGE_BYTES` and `MAX_FILES_PER_MESSAGE`;
   only a file over `MAX_IMAGE_BYTES` on its own is refused for size.
 - `deliver_images` returns its failures and both callers hand them to
-  `check_wake_request(image_failures=)`. The note (`images.failure_note`) rides
+  `check_wake_request(troubles=)`. The note (`images.trouble_note`) rides
   on whatever resumes the thread next, so it never takes the one wake slot from
   something already armed: this turn's watch or wake, else a watch or wake an
   earlier turn armed (folded into its prompt). Only when nothing would resume
@@ -250,7 +250,12 @@ session's reply said the picture was there, and its next turn believed it
   runaway cap, which stops the thread on purpose. A worktree build is never re-invoked; the user
   gets a notice instead.
 
-Harnesses: `python scripts/test_image_directive.py`,
+`pages.deliver_pages` (`/page`) takes the same road, and both share one note. A page can also
+arrive with something to say about it: the filter hid something in it, its picture is not
+with it, or it loads something from elsewhere. That names the place and never the value. It
+comes once: a turn that was itself started by such a note hears only of what did not arrive.
+
+Harnesses: `python scripts/test_image_directive.py`, `python scripts/test_page_directive.py`,
 `python scripts/test_wake_promise_nudge.py`.
 
 ### Nothing new is not news (`bot/engine/nothing_new.py`)

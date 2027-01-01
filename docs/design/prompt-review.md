@@ -56,7 +56,7 @@ Four more things that must not drift:
   spawn into a repo. The quoted-prefix guards in each parser do not help, since
   an example indented inside a fence starts with whitespace, not a backtick.
   `lifecycle._NO_DIRECTIVE_ORIGINS` is where that is settled once, for all
-  three dispatchers (`deliver_images`, `_execute_bot_commands`,
+  four dispatchers (`deliver_images`, `deliver_pages`, `_execute_bot_commands`,
   `check_wake_request`), keyed on origin rather than on the text.
 - **Its result card carries no repo buttons.** The review's thread lives in The
   Ark, which is not a repo forum, so a Retry, Plan, Build & Ship or Branch

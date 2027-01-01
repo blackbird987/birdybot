@@ -34,7 +34,7 @@ function said(item: ViewItem): { id: number; who: string; text: string }[] {
     case "answer": return as("session", item.body, item.errorText);
     case "note": return as("bot", item.body);
     case "card": return as("bot", item.title, item.body, ...item.fields.flat());
-    case "files": return as("bot", item.body, ...item.files.map((file) => file.name));
+    case "files": return as("bot", item.body, ...item.files.map((file) => file.title ?? file.name));
     default: return [];
   }
 }

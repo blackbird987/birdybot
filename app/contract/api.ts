@@ -345,6 +345,21 @@ export interface LatestResponse {
   threads: ThreadSummary[];
 }
 
+/**
+ * The way into one page a session made, from
+ * `POST threads/{id}/events/{event}/pages/{at}/ticket` (`at` counts from 0 in the
+ * `files` of that event).
+ */
+export interface PageTicket {
+  /** From the root of the bot. Good for one load, by a frame of this app and within a minute. */
+  address: string;
+  /**
+   * What the page comes with: its scripts, or none because this `browser` can't keep
+   * them in, or because a `session` like the one that made it gets none.
+   */
+  scripts: "on" | "browser" | "session";
+}
+
 /** A branch with work in it, or one that was merged. */
 export interface BranchEntry {
   name: string;

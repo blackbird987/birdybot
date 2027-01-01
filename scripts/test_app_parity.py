@@ -428,6 +428,7 @@ IN_THE_APP: dict[str, str] = {
     "[choices]": "route:threads/{id}/choice",
     "[suggest]": "shown:components/suggestion.tsx:Suggestion",
     "[image]": "shown:components/gallery.tsx:Gallery",
+    "[page]": "shown:components/made-page.tsx:PageCard",
     "[chain]": "action:continue",
     "[spawn]": "route:threads/{id}/family",
     "[reply]": "route:threads/{id}/family",

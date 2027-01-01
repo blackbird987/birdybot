@@ -1,5 +1,6 @@
 import { Check, Circle, KeyRound, Paperclip } from "lucide-react";
 import { createContext, type ReactNode, use, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { type ContentItem, isOpenQuestion } from "../lib/fold";
 import { onlySample } from "../lib/login";
 import { newId } from "../lib/outbox";
@@ -158,8 +159,8 @@ export function MessageBody({ item, text = item.body }: { item: ContentItem; tex
 export type Pick = (id: string, button: string) => Promise<unknown>;
 export const PickContext = createContext<Pick>(onlySample);
 
-/** The answers of an open question, to tap. */
-function Answers({ item }: { item: ContentItem }) {
+/** What became of a tap on an answer. Once per question, also where its answers are there twice. */
+function useTap() {
   const pick = use(PickContext);
   /** One id per answer, so a second try is still the same tap. */
   const ids = useRef(new Map<string, string>());
@@ -181,15 +182,20 @@ function Answers({ item }: { item: ContentItem }) {
       setProblem(whyNotSent(error));
     }
   };
+  return { tapped, state, problem, answer };
+}
+
+/** The answers of an open question, to tap. `beside`: next to each other where they fit. */
+function Answers({ item, tap: { tapped, state, problem, answer }, beside = false }: { item: ContentItem; tap: ReturnType<typeof useTap>; beside?: boolean }) {
   return (
     <div className="space-y-2.5">
-      <ul className="space-y-2" aria-label="Choices">
+      <ul className={beside ? "flex flex-wrap gap-2" : "space-y-2"} aria-label="Choices">
         {item.buttons.map(({ data, label, choice }) => {
           if (!choice) return null;
           const on = tapped === data && (state === "sending" || state === "sent");
           const Icon = on && state === "sent" ? Check : Circle;
           return (
-            <li key={data}>
+            <li key={data} className={cn(beside && "min-w-0 grow basis-[9rem]")}>
               <button
                 type="button"
                 disabled={state !== "open"}
@@ -215,13 +221,36 @@ function Answers({ item }: { item: ContentItem }) {
   );
 }
 
-/** A question for the owner, with its answers to tap. */
-export const Ask = ({ item, children }: { item: ContentItem; children: ReactNode }) => (
-  <div className="space-y-3.5 rounded-[1.125rem] bg-linear-to-b from-need-from to-need-to p-4 pt-[0.9375rem] text-need-text">
-    <div className="flex gap-3 text-[0.96875rem] leading-[1.45]">
-      <StatusIcon status={statusOf("waiting")} />
-      <div className="min-w-0 flex-1 space-y-3">{children}</div>
+/** A question for the owner, with its answers to tap. `under`: the place under an open page it came with, see `useUnderPage`. */
+export function Ask({ item, under = null, children }: { item: ContentItem; under?: Element | null; children: ReactNode }) {
+  const tap = useTap();
+  return (
+    <div className="space-y-3.5 rounded-[1.125rem] bg-linear-to-b from-need-from to-need-to p-4 pt-[0.9375rem] text-need-text">
+      <div className="flex gap-3 text-[0.96875rem] leading-[1.45]">
+        <StatusIcon status={statusOf("waiting")} />
+        <div className="min-w-0 flex-1 space-y-3">{children}</div>
+      </div>
+      <Answers item={item} tap={tap} />
+      {under &&
+        createPortal(
+          <div className="space-y-2.5 text-[0.9375rem] leading-snug text-need-text">
+            {children}
+            <Answers item={item} tap={tap} beside />
+          </div>,
+          under,
+        )}
     </div>
-    <Answers item={item} />
-  </div>
-);
+  );
+}
+
+/** Under an open page whose question is over: what was picked, here or anywhere else. */
+export function PickedUnder({ item, under }: { item: ContentItem; under: Element | null }) {
+  const picked = item.buttons.find((button) => button.choice && button.picked);
+  if (!under || !picked) return null;
+  return createPortal(
+    <p role="status" className="text-[0.9375rem] text-medium wrap-anywhere">
+      Picked: {picked.label}
+    </p>,
+    under,
+  );
+}

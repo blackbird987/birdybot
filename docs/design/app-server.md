@@ -107,16 +107,19 @@ All three commands are owner-only and only the owner sees the answer.
     stay. Bodies from the log are filtered again on the way out, for a key the
     bot learned about later. Error texts from old history lines are not sent,
     because those were cut first.
-12. **Fifteen requests change something: the pairing, a message, a pick, an action on a
+12. **Sixteen requests change something: the pairing, a message, a pick, an action on a
     session, one on an item, the answer to a held message, a snooze, the settings of a
     session, a new session, a message and a new session with voice or pictures, a code for
-    one more device, forgetting one, where this device's pings go, and a test ping.** They
+    one more device, forgetting one, where this device's pings go, a test ping, and a ticket for a page a session made.** They
     take JSON only, and only from a page of this server (`_sent_json`). The two with voice or
     pictures are the exception: those are forms, and keep the same checks (see "Voice and
     pictures"). One more POST changes nothing and has no login, `/share` (see "The share
     address"). Everything else is GET. No CORS headers. The policy in `HEADERS` allows
     this server and nothing else, and what the page itself holds: sound it recorded
-    (`media-src blob:`) and pictures it fetched (`img-src blob:`). The browser check of 2026-12-23 found no
+    (`media-src blob:`) and pictures it fetched (`img-src blob:`). In a frame it may show
+    `/page/` of this server and nothing else. **One answer has another policy**, a page a
+    session made, and it gets that because of its class and never because of a path (see
+    "A page a session made"). The browser check of 2026-12-23 found no
     violation with `style-src 'self'`, so there was no reason to widen it.
 13. **Two harnesses, one set of answers.** `test_app_server.py --write` puts what
     the server says about the invented bot in `app/contract/server-answers.json`.
@@ -433,6 +436,10 @@ whether the lock screen shows those is a setting of the phone. **The answer is t
 Discord** (`/app forget`): it is out with the next request, also on a page that is open.
 Each new button is a decision about this paragraph, so it changes with it:
 
+- **Open a page a session made** (2027-01-01): it shows what the device could read already, a
+  file in an answer. What is new is that code of a session runs on the phone. It runs without
+  the login, the app's storage or the network, and a browser that can't keep it in gets the
+  page without its code.
 - **Search** (2026-12-31): the same reading, only faster. They could already open every
   session, and now they find a word in all of them at once. A stored key is not found, also
   not when it is what they search for.
@@ -1145,7 +1152,9 @@ can only be saved (`"save"`), or is just a name (no `open`).
    and the answer has no name or id of the copy either: the app names the download itself.
 2. **Two types and no others**: `text/plain` and `application/octet-stream`, always with
    `nosniff`, `Content-Disposition: attachment` and `no-store`. A file never says what it is, so
-   a page or a drawing with a script in it cannot run on the app's own address.
+   a page or a drawing with a script in it cannot run on the app's own address. The one
+   exception is a page a session handed over as one, and that has an address and walls of its
+   own (next section). This address never gives it, and answers like for a file that is not there.
 3. **What opens is text, shown as text.** Markdown and diffs too. HTML, SVG and XML can only be
    saved, also when their name says `.txt` and also when they came from a session of the owner's.
 4. **A text is filtered again on the way out** (`file_store.read`), with the keys of now.
@@ -1154,6 +1163,67 @@ can only be saved (`"save"`), or is just a name (no `open`).
    log, is a name and nothing to tap.
 6. **Saving needs a browser.** The installed apps are a window without downloads, so there the
    app says to open the bot in the browser. Reading and copying a text work there too.
+
+## A page a session made: rules that must hold
+
+A session can hand over one HTML file as a page, with `[BOT_CMD: /page path="..." title="..."
+picture="..."]` in its answer (`bot/engine/pages.py`, and `bot/app_server/pages.py` for the address). It is a
+stranger's: what is in it may come from a web page the session read. So it is shown, and
+it can't do anything.
+
+`POST /api/v1/threads/{id}/events/{event}/pages/{at}/ticket` with the login answers
+`{"address": "/page/<ticket>", "scripts": "on" | "browser" | "session"}`, and
+`GET /page/<ticket>` is the page.
+
+1. **The login never gets near it.** The page's address carries a ticket: 256 random bits, for
+   one load of one page, for the device that asked, 60 seconds, in memory only and in no log.
+   It is used up before the page can read its own address. It is also bound to the address
+   that asked, which is an extra: behind the proxy a header says who that is.
+2. **It opens in a frame and nowhere else.** Without `Sec-Fetch-Dest: iframe` it is refused, and
+   the ticket stays as it was. A browser sends that header only to an https address and to this
+   machine itself, so on the plain address a page does not open and the app says why.
+3. **The walls stand in the answer and not only on the frame**: a sandbox without an origin, a
+   policy where everything is `'none'` but inline style, inline script and `data:` pictures and
+   fonts, and `frame-ancestors 'self'`. Never add `allow-same-origin`, `allow-top-navigation`,
+   `allow-popups`, `allow-forms`, `allow-modals` or `allow-downloads`, here or on the app's frame.
+4. **`Connection-Allowlist: ()` is the wall around the network**, because a content policy stops
+   neither WebRTC nor the lookup of a name. Only Chromium has it, from version 152 on. **So the
+   scripts of a page run only there**, by the `User-Agent` at the moment the page is fetched.
+   Every other browser gets it without scripts, and without `<link>` and `<iframe>`, which call
+   somebody without any script. A `User-Agent` can be made up, but whoever does that only takes
+   the walls away from themselves.
+5. **The app's own `frame-src` is a wall too**, the one that keeps a page from going elsewhere in
+   its frame. It names this host and `/page/`, made from the name that was checked and a number
+   for the port, never from the `Host` header as it came in.
+6. **A session that is confined, or that a guest had a part in, never gets scripts.** That is
+   written down when the page is handed over. A missing mark means no scripts.
+7. **Only the kind of its copy makes something a page**, never its name or what the event says.
+8. **Nothing in a page is ever an instruction**, and the bot never opens, draws or measures one.
+9. **Read once, filtered, kept, and only then told.** The file is read one time through
+   `fsutil.open_contained`, from where `/image` may take one, and from there on only those bytes
+   count: `.html`, UTF-8, not empty, 5 MB, 3 in an answer. One that can't be kept was not handed
+   over, so without the event log there are none. The session hears of each that did not arrive.
+10. **Discord gets the title and the picture**, never the page.
+11. **The app listens to nothing a page says.** There is no `message` listener on its window, and
+    a test keeps it so. A question stands in the answer with `/choices`, and the app shows those
+    same buttons under the page, next to it and never over it.
+12. **That a page is open is in memory only**, not in the address (`app/src/components/made-page.tsx`).
+    So a reload, a cold start, Back and the phone's reopening after a crash never bring one back,
+    and closing the app always gets out of one that hangs.
+13. **Closing takes the page away first and touches the history after.** A page writes its steps
+    in the same history, so the app goes back to its own entry by key (`navigation.traverseTo`,
+    `endStep` in `app/src/lib/router.ts`). When the page wrote so much that the browser dropped
+    that entry, the session becomes the first page there is.
+14. **The app can't see what became of a frame.** So a ticket that is used or too old answers with a
+    fixed page that says so, with the same walls, and after 12 seconds without an answer there
+    is "Try again", which asks for a new ticket.
+
+`python scripts/test_page_walls.py --list` asks real browsers: a page with 148 tries to get
+out, as it is built and with every wall taken away once. `python scripts/page_open_check.py`
+opens and closes pages in the built app in the same browsers, also one that fills the history
+and one that never stops. What came of both is in the findings
+`2027-01-01-what-a-browser-stops-of-a-page-a-session-made` and the one next to it,
+`2027-01-01-what-a-page-a-session-made-can-do-to-the-app-around-it`.
 
 ## Https
 
@@ -1271,6 +1341,7 @@ microphone works there. The words of a clip are invented too: no sound leaves th
 Pings go to a push service of its own on this machine: it prints a made-up `Subscription:`
 to hand to the page and a line `Pushed:` with the text of each ping. Never call the
 browser's real `subscribe()` in a test, that contacts Google.
+`signal-box` has three sessions with a page, and their links are printed (`app/fixtures/pages/`).
 It prints a pairing link. `--grow` lets one
 thread get new events, and gives two others a new answer in turn, every 30 seconds: with
 notifications on, that one is `Pushed:` within about two minutes. To see it on a screen,
@@ -1293,6 +1364,25 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 
 ## Known limits
 
+- **A page a session made is only as closed as the browser.** In one older than Chromium 152, and in
+  Firefox and Safari, a page with scripts could say something in the name of a host it has looked
+  up. There it has no scripts and no elements that do that by themselves, so as far as is known
+  nothing is left, and nothing of the phone was ever in its reach. Somebody who says they have
+  a newer browser than they do gets that hole back. Tried on Chromium 143, 156 and 159 and Firefox
+  162 on a computer. **Not tried on a phone, in Android's own WebView or in Safari.**
+- Pages don't open on the plain address, and never in a tab of their own.
+- **The browser's Back goes through the steps of a page first**, one for each link inside it that was
+  tapped. A page that fills the history on purpose can use up all of them. Close
+  always works, and so does Back in the Android app, which closes what is open.
+- **A page that never stops can take the app with it**, in a browser that runs both in one process.
+  Chrome on a computer and the desktop app keep them apart, and there Close works at once. With
+  that taken away the app froze too. Whether a phone keeps them apart was not measured. If it
+  doesn't, closing the app and opening it again is the way out, and the page stays away.
+- Escape closes a page only while the app has the keyboard: inside the page it goes to the
+  page, and a page can keep the Tab key to itself. A tap on
+  Close, Back or F6 gets out.
+- When a page does not load because the connection went, the frame shows the browser's own
+  words for that. The app can't tell that from a page.
 - The plain address has no microphone and no pings, and no address works offline. The https one
   says so with a page of its own, once the app was opened there before.
 - Without Tailscale on the phone a ping comes in and the app does not open. Only the phone can keep

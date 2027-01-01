@@ -211,11 +211,16 @@ interface Entry {
   from: string | null;
   /** Not another page: something that is on at this one, and that Back ends. See `addStep`. */
   step?: true;
+  /** What the browser calls the entry under a step. Not in a browser without `navigation`. */
+  under?: string;
 }
 const entry = (): Entry | null => {
   const state = history.state as Partial<Entry> | null;
-  return typeof state?.at === "number" ? { at: state.at, from: state.from ?? null, ...(state.step && { step: true }) } : null;
+  if (typeof state?.at !== "number") return null;
+  return { at: state.at, from: state.from ?? null, ...(state.step && { step: true, under: state.under }) };
 };
+/** Older browsers don't have it. */
+const navigation = (): Navigation | undefined => (window as { navigation?: Navigation }).navigation;
 
 /** Where we were before the change that is coming in. */
 let here = { at: 0, hash: "" };
@@ -232,7 +237,12 @@ export function replaceAddress(href: string, direction: Direction = "replace"): 
 
 /** Back where there is something of ours to go back to, otherwise up to `fallback`. */
 export function goBack(fallback: string): void {
-  if ((entry()?.at ?? 0) > 0) history.back();
+  const now = entry();
+  if (now?.step) {
+    // Out of what is on first, and then from the page itself.
+    window.addEventListener("popstate", () => goBack(fallback), { once: true });
+    endStep(now);
+  } else if ((now?.at ?? 0) > 0) history.back();
   else replaceAddress(fallback, "back");
 }
 
@@ -244,13 +254,38 @@ export function closeTo(href: string): void {
 
 /** For something on this page that Back should end, without another address: that is a `popstate` and no `hashchange`. */
 export function addStep(): void {
+  // One is enough: whatever is on ends together.
+  if (entry()?.step) return;
   here = { at: here.at + 1, hash: window.location.hash };
-  history.pushState({ at: here.at, from: here.hash || homeHref(), step: true } satisfies Entry, "");
+  const under = navigation()?.currentEntry?.key;
+  history.pushState({ at: here.at, from: here.hash || homeHref(), step: true, ...(under && { under }) } satisfies Entry, "");
+}
+
+/**
+ * Back to under a step. Not always one back: a frame on this page writes in the same
+ * history, and one that a session made can fill it. A browser without `navigation`
+ * forgets what a frame wrote as soon as that is gone, so then it is one.
+ */
+function endStep({ under }: Entry): void {
+  const all = navigation();
+  if (!under || !all) return history.back();
+  // So full that the browser dropped what was under it. Then this is that page from now on,
+  // and there is nothing of ours before it.
+  if (!all.entries().some(({ key }) => key === under)) {
+    here.at = 0;
+    history.replaceState({ at: 0, from: null } satisfies Entry, "");
+    window.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+    return;
+  }
+  const { committed, finished } = all.traverseTo(under);
+  // Another one came in between, and that one counts.
+  for (const going of [committed, finished]) going?.catch(() => {});
 }
 
 /** It ended some other way, so Back has nothing left to do here. */
 export function dropStep(): void {
-  if (entry()?.step) history.back();
+  const now = entry();
+  if (now?.step) endStep(now);
 }
 
 /** Notes where in the history we are now, and how we got here. */
@@ -264,7 +299,7 @@ function arrive(): Direction {
   const direction = drawAs ?? (at === before.at ? "replace" : at > before.at ? "forward" : "back");
   drawAs = null;
   // Back on a page where something was on when you left it. It is not on any more.
-  if (known?.step && direction === "back") history.back();
+  if (known?.step && direction === "back") endStep(known);
   return direction;
 }
 

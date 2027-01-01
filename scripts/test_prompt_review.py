@@ -335,7 +335,7 @@ check("lifecycle names the origins whose output is never dispatched",
 _run_src = inspect.getsource(lifecycle.run_instance)
 check("the gate is computed once from the instance origin",
       "dispatch_directives = inst.origin not in _NO_DIRECTIVE_ORIGINS" in _run_src)
-for _dispatcher in ("deliver_images", "_execute_bot_commands", "check_wake_request"):
+for _dispatcher in ("deliver_images", "deliver_pages", "_execute_bot_commands", "check_wake_request"):
     # Each dispatcher must sit under the gate. The proposals quote the literal
     # /watch, /spawn, /image and /repo examples out of the very files being
     # reviewed, so an ungated one arms them for real.

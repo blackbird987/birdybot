@@ -49,7 +49,7 @@ from bot.claude.runner import ClaudeRunner  # noqa: E402
 from bot.claude.runner.sandboxing import refused_result  # noqa: E402
 from bot.claude.types import Instance, InstanceStatus, InstanceType  # noqa: E402
 from bot.discord import deploy_flow  # noqa: E402
-from bot.engine import images, repo_desc, sandbox_cmds, watches  # noqa: E402
+from bot.engine import images, pages, repo_desc, sandbox_cmds, watches  # noqa: E402
 from bot.engine.directives.dispatch import _execute_bot_commands  # noqa: E402
 from bot.engine.step_policy import _load_verify_policy, load_workflow_policy  # noqa: E402
 from bot.fsutil import is_env_file, read_contained_text  # noqa: E402
@@ -592,7 +592,7 @@ def test_event_log_denied() -> None:
                 opened = fs["allowRead"] + fs["allowWrite"] + settings["permissions"].get("additionalDirectories", [])
                 for what in ("events.db", "events.db-wal", "events.db-shm", "older.db", "older.db-wal", "older.db-shm",
                              "search.db", "search.db-wal", "search.db-shm", "search.db-journal",
-                             "pictures", f"pictures/{'0' * 32}.png"):
+                             "pictures", f"pictures/{'0' * 32}.png", "files", f"files/{'0' * 32}.page"):
                     name = str(data_dir / what)
                     check(f"{label}: {what} is under a deny",
                           any(sandbox.is_within(name, d) for d in denied), denied)
@@ -1166,6 +1166,22 @@ def test_image() -> None:
     uploaded.unlink()
 
 
+def test_page() -> None:
+    """What ``/page`` may hand over goes by the same rule as ``/image``."""
+    repo = new_repo("page")
+    (repo / "made.html").write_text("<p>x</p>")
+    inst = new_instance(repo)
+    theirs = config.DATA_DIR / "theirs.html"
+    theirs.write_text("<p>x</p>")
+    path, _ = images.resolve_file("made.html", inst, pages.PAGE, sandboxed=True)
+    check("its own page goes", path is not None)
+    path, reason = images.resolve_file(str(theirs), inst, pages.PAGE, sandboxed=True)
+    check("one from the data dir is refused when sandboxed", path is None and "data dir" not in (reason or ""), reason)
+    path, _ = images.resolve_file(str(theirs), inst, pages.PAGE, sandboxed=False)
+    check("and allowed otherwise", path is not None)
+    theirs.unlink()
+
+
 def test_todo() -> None:
     repo = new_repo("todo")
     store = new_store("todo")
@@ -1196,7 +1212,7 @@ def main() -> int:
         test_cleanup_waits_for_other_sessions, test_private_gitdir, test_private_gitdir_attacks,
         test_failed_checkin_keeps_the_commits, test_recovery_and_clearing,
         test_boot_kills_leftover_sessions, test_merge_gate, test_policy, test_deploy_fingerprint,
-        test_deploy_refusal, test_directives, test_sensors_skipped, test_watch, test_image, test_todo,
+        test_deploy_refusal, test_directives, test_sensors_skipped, test_watch, test_image, test_page, test_todo,
     ]
     global FAILED
     try:

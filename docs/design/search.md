@@ -28,6 +28,9 @@ table that says of every row which thread, which store and which messages it is.
   out by row and put in again.
 - **It is only a hint.** `detail=none` does not know where the three characters stood,
   so it says "maybe". Every find is read again from its own store.
+- **A row knows its own messages and not what they are.** That an old answer is an answer
+  often shows only from what stood before it, so a find from before the log is read with its
+  neighbours ("A question", rule 3).
 - There is nothing in it that is not somewhere else. It may be thrown away at any
   moment, and then it is made again.
 
@@ -93,7 +96,8 @@ index yet (exit 3), and a page that has to come from Discord.
 ## What is a row
 
 From the log: what somebody said with the names of its files, an answer with its error,
-a message or card of the bot, and the names of files a session sent. Not: prompts the bot
+a message or card of the bot, the names of files a session sent, and the titles of its pages
+(not what is in them, nor their file names). Not: prompts the bot
 wrote itself, states of a run, buttons, a tap said over again, what was purged, and runs
 that found nothing new. From before the log: every text that the app shows, with its pieces
 joined first, so a sentence across a cut is found.
@@ -111,6 +115,13 @@ joined first, so a sentence across a cut is found.
    again and checked. If the words are not there any more, the find is dropped and nothing says
    that it was. The same goes for a session the app does not open and for an old message that is
    in the log as well.
+   **An old message is read with what stands next to it**, as far as a place where nothing is
+   cut through (`older_store.along`, `older.whole`, the same `_cuts` as a page). An old answer
+   without buttons or figures of its run is only known by the card before it, so on its own it
+   read as a note of the bot: in more pieces it was then never found at all, and in one piece it
+   stood there under the wrong name. Only its own messages have to be there still, and only they
+   are compared with where the log begins. 3 messages on each side nearly always do, then 12,
+   then 100.
 4. **A question with a stored key in it finds nothing**, like any other, without a look.
 5. **At most three lines of a session**, and `more` only after a fourth one was read again.
    Then that session is left out of the rest of the search, so one long session costs nothing

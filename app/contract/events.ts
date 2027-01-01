@@ -179,9 +179,12 @@ export interface FileInfo {
   /**
    * There where the app can get it, from `threads/{id}/events/{event}/files/{at}`
    * (`at` counts from 0 in `files`). `text` is one to read in the app, always as
-   * plain text. Without it there is only the name.
+   * plain text. A `page` has its own way in (`PageTicket`). Without it there is only
+   * the name.
    */
-  open?: "text" | "save";
+  open?: "text" | "save" | "page";
+  /** Of a page a session made: what stands on its card, in place of the name. */
+  title?: string;
 }
 
 /** Files the bot shared. The body is the caption. */

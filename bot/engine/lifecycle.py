@@ -58,7 +58,7 @@ from bot.store import event_log, history as history_mod
 from bot.textutil import directive_duration, directive_kv, directive_needs_owner, directive_re, find_tilde_block, is_quoted_example, mask_tilde_bodies, parse_iso_utc, read_duration, unreadable_duration_note
 
 if TYPE_CHECKING:
-    from bot.engine.images import ImageFailure
+    from bot.engine.images import Trouble
 
 log = logging.getLogger(__name__)
 
@@ -723,14 +723,16 @@ async def run_instance(
         display_text = collapse_bot_directives(
             strip_verify_blocks(result.result_text)
         )
-        # [BOT_CMD: /image] — post pictures BEFORE the result embed so the
+        # [BOT_CMD: /image] and /page: post these BEFORE the result embed so the
         # workflow buttons stay the last thing in the thread. Raw text: the
         # collapsed copy above has already had the directives stripped out.
         dispatch_directives = inst.origin not in _NO_DIRECTIVE_ORIGINS
-        image_failures: list[ImageFailure] = []
+        troubles: list[Trouble] = []
         if result.result_text and not result.is_error and dispatch_directives:
             from bot.engine.images import deliver_images
-            image_failures = (await deliver_images(ctx, result.result_text, inst)).failures
+            from bot.engine.pages import deliver_pages
+            troubles = (await deliver_images(ctx, result.result_text, inst)).failures
+            troubles += await deliver_pages(ctx, result.result_text, inst)
         if inst.origin == InstanceOrigin.FRESH_SUMMARY:
             display_text = f"{display_text}\n\n*{await fresh_start.settle(ctx, inst, result)}*".strip()
         await send_result(
@@ -793,7 +795,7 @@ async def run_instance(
             # nothing gets a notice-only heads-up instead of a silent dead-end.
             if dispatch_directives:
                 await check_wake_request(ctx, inst, final_text=result.result_text,
-                                         image_failures=image_failures)
+                                         troubles=troubles)
 
     except asyncio.CancelledError:
         # Shutdown cancelled this task. The 30s drain in app.py keeps the
@@ -2392,7 +2394,7 @@ def armed_a_directive(text: str) -> bool:
 
 async def check_wake_request(
     ctx: RequestContext, instance: Instance, *, final_text: str = "",
-    image_failures: list[ImageFailure] | None = None,
+    troubles: list[Trouble] | None = None,
 ) -> None:
     """Schedule a thread-bound self-wake requested by the just-finished turn.
 
@@ -2414,8 +2416,9 @@ async def check_wake_request(
     self-wake — their dir may be merged/discarded by fire time — so they're
     refused with a note (parity with the runner gate).
 
-    ``image_failures`` (from ``images.deliver_images``) are the turn's
-    [BOT_CMD: /image] pictures that never reached the thread. The turn has
+    ``troubles`` (from ``images.deliver_images`` and ``pages.deliver_pages``)
+    are the turn's pictures and pages that never reached the thread, and the
+    pages that did but look different there. The turn has
     already ended, usually saying they were shared, so the session is told:
     the note rides on whatever resumes the thread next (this turn's own watch
     or wake, or one already pending), and when nothing does, the session is
@@ -2489,7 +2492,7 @@ async def check_wake_request(
         # wake scheduled AND no [TURN_COMPLETE] marker. Left alone the thread
         # silently dies (the q-12314 dead-end). Re-invoke it once (capped) with
         # an explicit instruction to finish, wake, or signal completion.
-        # ``prefix`` carries a failed-image note so one nudge covers both.
+        # ``prefix`` carries the note about what did not post, so one nudge covers both.
         await _nudge_once(
             prompt=f"{prefix}\n\n{_NUDGE_PROMPT}" if prefix else _NUDGE_PROMPT,
             log_msg=("Auto-nudge scheduled for unattended dead-end in thread "
@@ -2563,57 +2566,65 @@ async def check_wake_request(
             "reply when you want me to keep going."
         )
 
-    image_note = ""
-    if image_failures:
-        from bot.engine.images import failure_note
-        image_note = failure_note(image_failures)
+    share_note = shared = ""
+    lost = False
+    if troubles:
+        from bot.engine.images import things, trouble_note
+        share_note = trouble_note(troubles)
+        lost = any(not t.arrived for t in troubles)
+        shared = things([t for t in troubles if not t.arrived] or troubles)
         if instance.branch:
             # A worktree build is never re-invoked (its directory may be gone
             # by fire time), so the person in the thread is the only way back.
-            image_note = ""
-            await _notice(
-                "(Those images didn't post, and a build session can't be "
-                "resumed to retry them. Reply and ask it to share them again.)"
-            )
+            share_note = ""
+            if lost:
+                await _notice(
+                    f"(Those {shared} didn't post, and a build session can't be "
+                    "resumed to retry them. Reply and ask it to share them again.)"
+                )
 
-    def _with_image_note(prompt: str) -> str:
-        """Prefix the image note onto a resume prompt, once."""
-        nonlocal image_note
-        if not image_note:
+    def _with_share_note(prompt: str) -> str:
+        """Prefix the note onto a resume prompt, once."""
+        nonlocal share_note
+        if not share_note:
             return prompt
-        note, image_note = image_note, ""
+        note, share_note = share_note, ""
         return f"{note}\n\nThen continue with the following.\n\n{prompt}"
 
-    async def _image_nudge(extra: str = "") -> None:
-        # Images failed and nothing else is about to resume the thread.
+    async def _share_nudge(extra: str = "") -> None:
+        # Something did not post, or not as it was, and nothing else is about to
+        # resume the thread.
         await _nudge_once(
-            prompt=image_note + (f"\n\n{extra}" if extra else ""),
-            log_msg=("Image retry nudge scheduled for thread %s: images from "
-                     "the last turn did not post (nudge=%d)"),
+            prompt=share_note + (f"\n\n{extra}" if extra else ""),
+            log_msg=("Share nudge scheduled for thread %s: something from "
+                     "the last turn did not post as it was (nudge=%d)"),
             exhausted=(
-                "⚠️ Those images didn't post, and the session is out of "
-                "context so it can't retry them. Start a fresh thread to "
-                "share them."
+                f"⚠️ Those {shared} {'did not post' if lost else 'are not right'}, "
+                "and the session is out of context so it can't retry them. "
+                "Start a fresh thread to share them."
             ),
             capped=(
                 f"⏸ Stopped after {config.MAX_CONSEC_NUDGES} nudges, the "
-                "images still aren't posting. Reply or tap a button to "
-                "continue."
+                f"{shared} still aren't {'posting' if lost else 'right'}. "
+                "Reply or tap a button to continue."
             ),
-            nudged="↻ Asking the session to retry the images that didn't post.",
+            nudged=(
+                f"↻ Asking the session to retry the {shared} that didn't post."
+                if lost else f"↻ Telling the session what is wrong with the {shared}."
+            ),
         )
 
     def _fold_into_armed() -> bool:
-        """Carry the image note on a watch or wake armed by an EARLIER turn.
+        """Carry the note on a watch or wake armed by an EARLIER turn.
 
         Adding a wake here would supersede it (one wake per thread), so the
         note rides on it instead and reaches the session when it fires.
         """
-        if not image_note:
+        if not share_note:
             return False
         armed = ctx.store.watch_for_channel(ctx.channel_id)
         if armed is not None:
-            armed.prompt = _with_image_note(armed.prompt)
+            armed.prompt = _with_share_note(armed.prompt)
             ctx.store.update_watch(armed)
             return True
         sched = (ctx.store.pending_wake_for_channel(ctx.channel_id)
@@ -2622,24 +2633,24 @@ async def check_wake_request(
         # note forever, and add_wake leaves it alone anyway, so only a
         # one-shot wake carries it.
         if sched is not None and not getattr(sched, "is_recurring", False):
-            sched.prompt = _with_image_note(sched.prompt)
+            sched.prompt = _with_share_note(sched.prompt)
             ctx.store.update_schedule(sched)
             return True
         return False
 
-    async def _deliver_image_note(extra: str = "") -> None:
-        """Get the image note to the session when this turn arms nothing.
+    async def _deliver_share_note(extra: str = "") -> None:
+        """Get the note to the session when this turn arms nothing.
 
         Rides on a watch or wake an earlier turn armed if there is one,
         otherwise re-invokes the session with the list. ``extra`` is appended
         to that nudge (a promise answered in the same resume).
         """
-        if not image_note:
+        if not share_note:
             return
         if _fold_into_armed():
             _reset_nudge()
             return
-        await _image_nudge(extra)
+        await _share_nudge(extra)
 
     # A [BOT_CMD: /watch] directive outranks /wake in the same turn: it names
     # the actual job rather than guessing how long it will take, so it is
@@ -2663,7 +2674,7 @@ async def check_wake_request(
             if refusal:
                 _reset()
                 await _notice(refusal)
-                await _deliver_image_note()
+                await _deliver_share_note()
                 return
         count = ctx.bump_wake_count() if ctx.bump_wake_count is not None else 1
         if count > config.MAX_CONSEC_WAKES:
@@ -2678,10 +2689,10 @@ async def check_wake_request(
                 "already being watched across all threads. Reply when you "
                 "want me to check on it.)"
             )
-            await _deliver_image_note()
+            await _deliver_share_note()
             return
-        if image_note:
-            watch_data = {**watch_data, "prompt": _with_image_note(watch_data["prompt"])}
+        if share_note:
+            watch_data = {**watch_data, "prompt": _with_share_note(watch_data["prompt"])}
         watch = watches.build_watch(
             watch_data,
             channel_id=ctx.channel_id,
@@ -2745,7 +2756,7 @@ async def check_wake_request(
         unattended = ctx.source in ("wake", "cooldown")
         if (unattended and not instance.branch
                 and not has_turn_complete_marker(final_text)):
-            await _nudge_or_stop(prefix=image_note)
+            await _nudge_or_stop(prefix=share_note)
             return
         # Ended cleanly — an attended turn (real completion or a plain human
         # reply), or an unattended turn that signalled [TURN_COMPLETE]. Reset
@@ -2757,13 +2768,13 @@ async def check_wake_request(
         # firing on prose that merely discussed the feature, and an explicit
         # parsed directive remains the sole scheduling channel.
         _reset()
-        if image_note:
-            # (0) Images failed to post. A promise in the same turn is
+        if share_note:
+            # (0) Something did not post. A promise in the same turn is
             # answered in the same nudge, so the two never compete for the one
             # wake slot. A self-wake claim needs no notice of its own here:
             # the thread is about to be resumed either way.
             promised = promises_continuation(final_text)
-            await _deliver_image_note(_PROMISE_NUDGE_PROMPT if promised else "")
+            await _deliver_share_note(_PROMISE_NUDGE_PROMPT if promised else "")
             return
         if instance.nothing_new:
             return  # it said in so many words how it ended
@@ -2817,9 +2828,9 @@ async def check_wake_request(
     sched_at = _wake_schedule_at(data)
     if not prompt or sched_at is None:
         log.info("Wake request missing prompt or valid delay; ignoring")
-        await _deliver_image_note()
+        await _deliver_share_note()
         return
-    prompt = _with_image_note(prompt)
+    prompt = _with_share_note(prompt)
     next_run_at, secs = sched_at
 
     # Runaway guard: every wake request bumps the per-thread counter (reset

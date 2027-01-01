@@ -526,6 +526,10 @@ class Messenger:
     async def send_files(self, channel_id, paths, caption=None):
         self.posts.append(f"FILES {paths}")
 
+    async def send_page(self, channel_id, page):
+        self.posts.append(f"PAGE {page.name}")
+        return f"m-{len(self.posts)}"
+
     def escape(self, text):
         return text
 

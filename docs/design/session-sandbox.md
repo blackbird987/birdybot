@@ -225,7 +225,8 @@ guest in it. Deploys are the exception, and `TODO.md` asks of every repo.
 - Deploy: refused when the command, health check or script fingerprint changed
   since approval (`sandbox.deploy_fingerprint`). Deploys still run the merged code
   on the host, by design: approving one is the owner's decision.
-- `/image`: narrowed to the working dir; the data dir is not a source.
+- `/image` and `/page`: narrowed to the working dir; the data dir is not a source. A page of a
+  confined session never gets scripts (`app-server.md`).
 - `TODO.md`: the bot reads and writes it for deferred items, and skips it with a log
   warning if it is not a plain file, in every repo, since no run is at hand to ask
   about and a guest can be confined in a repo with no setting. Writes are atomic. An

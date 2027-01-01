@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visitors of the lighthouse</title>
+<style>
+  * { box-sizing: border-box; margin: 0 }
+  :root { color-scheme: dark }
+  body { background: #0b0d10; color: #e8eaee; font: 1rem/1.5 system-ui, sans-serif; padding: 1rem; max-width: 44rem }
+  h1 { font-size: 1.25rem; line-height: 1.3 }
+  #says { color: #a3a9b4; margin: .25rem 0 1rem; min-height: 1.5rem }
+  .bars { display: flex; align-items: flex-end; gap: 2px; height: 12rem; border-bottom: 1px solid #3a404b }
+  .bars button { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; display: flex; align-items: flex-end; cursor: pointer }
+  .bars i { display: block; width: 100%; height: var(--h); border-radius: 4px 4px 0 0; background: #3987e5 }
+  .bars [aria-pressed=true] i { background: #9ec5f4 }
+  .bars button:focus-visible { outline: 2px solid #fff }
+  .months { display: flex; gap: 2px; color: #a3a9b4; font-size: .75rem; text-align: center }
+  .months span { flex: 1; min-width: 0 }
+  table { width: 100%; border-collapse: collapse; margin-top: 1.5rem; font-variant-numeric: tabular-nums }
+  td, th { text-align: start; padding: .375rem 0; border-bottom: 1px solid #23272f; font-weight: 400 }
+  td { text-align: end }
+</style>
+<h1>Visitors of the lighthouse, this year</h1>
+<p id="says" role="status">2,310 in all, most of them in July.</p>
+<div class="bars" id="bars">
+  <button aria-label="January: 40"><i style="--h:8%"></i></button><button aria-label="March: 120"><i style="--h:24%"></i></button>
+  <button aria-label="May: 310"><i style="--h:62%"></i></button><button aria-label="July: 500"><i style="--h:100%"></i></button>
+  <button aria-label="August: 480"><i style="--h:96%"></i></button><button aria-label="September: 420"><i style="--h:84%"></i></button>
+  <button aria-label="October: 300"><i style="--h:60%"></i></button><button aria-label="December: 140"><i style="--h:28%"></i></button>
+</div>
+<div class="months" aria-hidden="true"><span>Jan</span><span>Mar</span><span>May</span><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Dec</span></div>
+<table>
+  <tr><th>January<td>40<tr><th>March<td>120<tr><th>May<td>310<tr><th>July<td>500
+  <tr><th>August<td>480<tr><th>September<td>420<tr><th>October<td>300<tr><th>December<td>140
+</table>
+<script>
+  const bars = [...document.querySelectorAll("#bars button")];
+  for (const bar of bars) {
+    bar.onclick = () => {
+      for (const other of bars) other.setAttribute("aria-pressed", other === bar);
+      document.getElementById("says").textContent = bar.getAttribute("aria-label") + " visitors";
+    };
+  }
+</script>
+</html>

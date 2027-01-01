@@ -57,6 +57,7 @@ config.VAULT_DIR = TMP / "vault"
 
 import aiohttp  # noqa: E402
 import aiohttp.web  # noqa: E402
+from multidict import CIMultiDict  # noqa: E402
 
 from bot.claude.auth_health import REASON_RUNTIME_401  # noqa: E402
 from bot.claude.types import InstanceOrigin  # noqa: E402
@@ -77,6 +78,7 @@ from _app_world import (  # noqa: E402
     with_actions,
     with_deploys,
     with_answers,
+    with_pages,
     with_files,
     with_items,
     with_messages,
@@ -94,7 +96,7 @@ from bot.app_server import capture, model, offers  # noqa: E402
 from bot.app_server import older as older_mod  # noqa: E402
 from bot.app_server import pictures as pictures_mod  # noqa: E402
 from bot.app_server import pings as pings_mod  # noqa: E402
-from bot.app_server import service, tailnet, web  # noqa: E402
+from bot.app_server import pages, service, tailnet, web  # noqa: E402
 from bot.app_server.access import (  # noqa: E402
     CODE_LENGTH,
     CODE_SECS,
@@ -1799,6 +1801,194 @@ async def test_files_out() -> None:
             check("open" not in next(e for e in thread["events"] if e["id"] == unsent["id"])["data"]["files"][0], "and is only a name in the app")
 
 
+NEW_BROWSER = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
+OLD_BROWSER = NEW_BROWSER.replace("159", "151")
+
+
+def policy(headers) -> dict[str, str]:  # noqa: ANN001
+    """The parts of the one policy an answer has."""
+    assert len(headers.getall("Content-Security-Policy")) == 1
+    return {part.split()[0]: " ".join(part.split()[1:]) for part in headers["Content-Security-Policy"].split(";")}
+
+
+async def test_pages_out() -> None:
+    print("\nA page a session made")
+    html = "<!doctype html><title>Looms</title><script>document.title = 'x'</script><p>Row 212"
+    with stage() as (s, t):
+        tid = t["parent"]
+        moving, still = s.a_page(tid, "looms.html", html, HOUR), s.a_page(tid, "guest.html", html + " of a guest", HOUR, scripts=False)
+        # What somebody could write in the log is not what makes a page.
+        told = s.say(tid, "file", "", HOUR, message_id=s.id_at(HOUR), files=[{"name": "a.html", "size": 3, "open": "page", "scripts": True}],
+                     copies=s.keep_files((0, html.encode())))
+        clock = Clock()
+        async with serving(s) as server:
+            phone = await paired(server)
+            tickets = server._api._tickets
+            tickets._clock = clock
+
+            async def ask(event: int = moving, phone: Phone = phone, tid: str = tid, at: object = 0, browser: str = NEW_BROWSER, **headers: str):
+                status, got = await phone.post(f"threads/{tid}/events/{event}/pages/{at}/ticket", {}, User_Agent=browser, **headers)
+                if status == 200:
+                    SECRETS.append(got["address"].removeprefix("/page/"))
+                return status, got
+
+            async def load(address: str, browser: str = NEW_BROWSER, dest: str = "iframe", phone: Phone | None = None):
+                # A frame has no login to send.
+                return await (phone or Phone(server)).ask(
+                    "GET", address, User_Agent=browser, **({"Sec_Fetch_Dest": dest} if dest else {}))
+
+            print("\n  What the app is told")
+            _, thread = await phone.get(f"threads/{tid}")
+            files = {e["id"]: e["data"]["files"][0] for e in thread["events"] if e["kind"] == "file"}
+            check(files[moving] == {"name": "looms.html", "size": len(html), "title": "looms.html", "open": "page"}, "it is a page", files[moving])
+            check(files[told]["open"] == "save" and "scripts" not in files[told], "and not because the log or its name says so", files[told])
+            check((await ask(told))[0] == 404, "so there is no address for that one")
+            status, _, _ = await phone.ask("GET", f"/api/v1/threads/{tid}/events/{moving}/files/0")
+            check(status == 404, "and a page does not come out as a file", status)
+
+            print("\n  The page")
+            status, got = await ask()
+            check(status == 200 and re.fullmatch(r"/page/[\w-]{43}", got["address"]) and got["scripts"] == "on", "an address for one load", got)
+            status, headers, body = await load(got["address"])
+            csp = policy(headers)
+            check(status == 200 and body == html.encode() and headers["Content-Type"] == "text/html; charset=utf-8", "the page", (status, body))
+            check(csp == {"sandbox": "allow-scripts", "default-src": "'none'", "script-src": "'unsafe-inline'", "style-src": "'unsafe-inline'",
+                          "img-src": "data:", "font-src": "data:", "base-uri": "'none'", "form-action": "'none'", "frame-ancestors": "'self'"},
+                  "its policy: nothing but what is in it", csp)
+            check(headers["Connection-Allowlist"] == "()" and headers["Cross-Origin-Resource-Policy"] == "same-origin"
+                  and headers["Cache-Control"] == "no-store" and headers["X-Content-Type-Options"] == "nosniff"
+                  and headers["Referrer-Policy"] == "no-referrer" and headers["X-DNS-Prefetch-Control"] == "off"
+                  and "microphone=()" in headers["Permissions-Policy"] and "=*" not in headers["Permissions-Policy"]
+                  and not any(h.startswith("Access-Control") for h in headers) and "Set-Cookie" not in headers,
+                  "and the other walls", dict(headers))
+
+            print("\n  Its scripts")
+            for label, event, asks, loads, says, runs in (
+                ("a browser without the wall", moving, OLD_BROWSER, OLD_BROWSER, "browser", False),
+                ("Firefox", moving, "Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0", "Firefox/162.0", "browser", False),
+                ("no name at all", moving, "", "", "browser", False),
+                ("two numbers that differ", moving, "Chrome/159 Chromium/140", "Chrome/159 Chromium/140", "browser", False),
+                ("asked with one and loaded with another", moving, NEW_BROWSER, OLD_BROWSER, "on", False),
+                ("one of a guest", still, NEW_BROWSER, NEW_BROWSER, "session", False),
+                ("the first that has the wall", moving, "HeadlessChrome/152.0.1", "HeadlessChrome/152.0.1", "on", True),
+            ):
+                _, got = await ask(event, browser=asks)
+                status, headers, _ = await load(got["address"], browser=loads)
+                csp = policy(headers)
+                check(status == 200 and got["scripts"] == says and (csp["sandbox"], csp["script-src"]) == (
+                    ("allow-scripts", "'unsafe-inline'") if runs else ("", "'none'")), label, (got["scripts"], csp))
+
+            line = ("<LINK rel=preconnect href=//a.test><link/rel=dns-prefetch href=//b.test><iFrame\nsrcdoc='&lt;link rel=preconnect href=//c.test&gt;'></iframe>"
+                    "<p>a <links> and a <link-list>, and &lt;link&gt;")
+            calls = s.a_page(tid, "calls.html", line, HOUR)
+            for browser, want in ((NEW_BROWSER, line), (OLD_BROWSER, "<meta rel=preconnect href=//a.test><meta/rel=dns-prefetch href=//b.test><meta\n"
+                                                        "srcdoc='&lt;link rel=preconnect href=//c.test&gt;'></iframe><p>a <links> and a <link-list>, and &lt;link&gt;")):
+                body = (await load((await ask(calls, browser=browser))[1]["address"], browser=browser))[2].decode()
+                check(body == want, "what calls out by itself is " + ("as it was" if browser == NEW_BROWSER else "gone where the header does nothing"), body)
+
+            print("\n  One load, and only in the app")
+            for dest in ("document", "", "empty", "embed", "object", "frame"):
+                address = (await ask())[1]["address"]
+                status, headers, body = await load(address, dest=dest)
+                check(status == 404 and b"only be opened in the app" in body and html.encode() not in body
+                      and policy(headers)["frame-ancestors"] == "'none'" and headers["Content-Type"].startswith("text/plain"),
+                      f"not as {dest or 'who does not say what it is'}", (status, body))
+                check((await load(address))[0] == 404, "and then it is used up")
+            address = (await ask())[1]["address"]
+            check([(await load(address))[0] for _ in range(2)] == [200, 404], "a second time there is nothing")
+            status, headers, body = await load(address)
+            check(status == 404 and b"took too long" in body and html.encode() not in body and policy(headers)["sandbox"] == ""
+                  and policy(headers)["script-src"] == "'none'" and policy(headers)["frame-ancestors"] == "'self'",
+                  "and the frame says so itself, without scripts", (status, body))
+            both = (await ask())[1]["address"]
+            check(sorted(g[0] for g in await asyncio.gather(load(both), load(both))) == [200, 404], "nor for two at once")
+            other = (await ask(still))[1]["address"]
+            check(b"of a guest" in (await load(other))[2], "a ticket is for its own page")
+            address = (await ask())[1]["address"]
+            clock.now += pages.TICKET_SECS
+            check((await load(address))[0] == 404, "after a minute it is over")
+            with patched(web, _who=lambda _request: "100.64.0.9"):
+                address = (await ask())[1]["address"]
+            with patched(web, _who=lambda _request: "100.64.0.10"):
+                check((await load(address))[0] == 404, "another device can do nothing with it")
+            with patched(web, _who=lambda _request: "100.64.0.9"):
+                check((await load(address))[0] == 404, "and then nobody can")
+                address = (await ask())[1]["address"]
+            with patched(web, _who=lambda _request: "fd7a:115c:a1e0::9"):
+                check((await load(address))[0] == 200, "the same device over its IPv6 can")
+            check((await load("/page/" + "A" * 43))[0] == 404 and (await load("/page/"))[0] == 404 and (await load("/page/a/b"))[0] == 404, "nobody guesses one")
+
+            print("\n  Not too many")
+            three = [(await ask())[1]["address"] for _ in range(3)]
+            check([(await load(a))[0] for a in three] == [404, 200, 200], "the first ones of a device go")
+            add(server._access, "Second")
+            many = [(await paired(server, f"Phone {n}")) for n in range(pages.OPEN_TOGETHER // pages.OPEN_EACH + 1)]
+            last = [(await ask(phone=p))[0] for p in many for _ in range(pages.OPEN_EACH)]
+            check(last == [200] * pages.OPEN_TOGETHER + [429, 429], "and there is an end to all of them", last)
+            clock.now += pages.TICKET_SECS + 1
+            check((await ask(phone=many[-1]))[0] == 200 and len(tickets._open) == 1, "until those are too old")
+
+            print("\n  Who may ask, and for what")
+            check((await ask(phone=Phone(server)))[0] == 401, "not without a login")
+            check((await ask(Origin="https://evil.example"))[0] == 403 and (await ask(Content_Type="text/plain"))[0] == 415, "only the app itself")
+            for label, event, where, at in (("another thread", moving, t["branch"], 0), ("a thread nobody knows", moving, "5", 0),
+                                            ("another place", moving, tid, 1), ("an event that is not there", 10**9, tid, 0),
+                                            ("no place at all", moving, tid, "looms.html")):
+                status, got = await ask(event, tid=where, at=at)
+                check(status in (400, 404), label, (status, got))
+            leaving = many[0]
+            address = (await ask(phone=leaving))[1]["address"]
+            server._access.forget("Phone 0")
+            check((await load(address))[0] == 404, "a device that is forgotten in the meantime gets nothing")
+            address = (await ask())[1]["address"]
+            kept = json.loads(rows(s, f"SELECT data FROM events WHERE id = {moving}")[0][0])["copies"][0]["id"]
+            s.files.drop([kept])
+            check((await load(address))[0] == 200, "what was asked for before the copy went still opens")
+            status, got = await ask()
+            check(status == 404 and "does not have this page any more" in got["error"]["message"], "after that it says so in words", got)
+            address = (await ask(still))[1]["address"]
+        check(not tickets._open, "a stop takes them all")
+        async with serving(s) as server:
+            await server.pair()
+            check((await load(address, phone=Phone(server)))[0] == 404, "and after a start there are none")
+
+        print("\n  Only these answers are like that")
+        async with serving(s) as server:
+            phone = await paired(server)
+            loose = [path for path in ("/", "/index.html", "/page", "/nothing", f"/api/v1/threads/{tid}", "/page/x/../..", "/api/v1/home")
+                     if "sandbox" in (csp := policy((await phone.ask("GET", path, Sec_Fetch_Dest="iframe", User_Agent=NEW_BROWSER))[1]))
+                     or csp["frame-ancestors"] != "'none'" or csp["default-src"] != "'none'" or "unsafe" in str(csp)]
+            check(not loose, "the app and every other answer keep their own", loose)
+            made = [(f.name, n) for f in (ROOT / "bot").rglob("*.py") for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1)
+                    if "PageAnswer(" in line and not line.startswith("class ")]
+            check([f for f, _ in made] == ["web.py"], "and one place makes one", made)
+
+
+async def test_what_the_app_may_frame() -> None:
+    print("\nWhat the app itself may show in a frame")
+    name = "harbor.example.ts.net"
+    with stage() as (s, _), patched(tailnet, read=lambda _port: tailnet.Tailnet(("127.0.0.2",), (name, "harbor"), 8443, True)):
+        async with serving(s, host="") as server, in_front(server) as front:
+            await server.pair()
+            phone = Phone(server)
+            phone.base = f"http://{HOST}:{front.port}"
+            for host, at in ((f"{name}:8443", f"{name}:8443"), (name, name), (f"HARBOR:{server._port}", f"harbor:{server._port}"),
+                             (f"127.0.0.1:{front.port}", f"127.0.0.1:{front.port}"), (f"x@{name}:8443", f"{name}:8443")):
+                csp = policy((await phone.ask("GET", "/", Host=host))[1])
+                check(csp["frame-src"] == f"http://{at}/page/ https://{at}/page/" and {k: v for k, v in csp.items() if k != "frame-src"}
+                      == policy(CIMultiDict(web.HEADERS)), f"its pages and nothing else: {host}", csp)
+            heard = 0
+            for host in (f"{name}:443;script-src *", f"{name}:443 *", f"{name}:https:", f"{name}:99999", f"{name}:-1",
+                         f"{name};script-src *", f"{name} *", f"{name}/;script-src *:443", f"{name}?;script-src *", f"{name}#;script-src *", "*", "[::1]:443", ""):
+                raw = await phone.raw(f"GET / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n")
+                lines = [line for line in raw.split("\r\n\r\n")[0].split("\r\n") if line.lower().startswith("content-security-policy:")]
+                heard += len(lines)
+                check(all(line.endswith("frame-src 'none'") and line.count("script-src") == 1 and "*" not in line for line in lines)
+                      or all(line.endswith(f"frame-src http://{name}/page/ https://{name}/page/") and line.count("script-src") == 1 for line in lines),
+                      f"a strange name gets nothing into the policy: {host!r}", lines)
+            check(heard >= 10, "(and most of them did get an answer)", heard)
+
+
 async def test_a_late_look_for_a_picture() -> None:
     print("\nTwo that ask for the same old picture, and one hears late that there is no copy")
     ref = pictures_mod.FileRef(7, 0, NOW, ("e7-0",), ("1",), False)
@@ -3073,7 +3263,8 @@ async def test_headers() -> None:
             for path, status in (("/", 200), ("/api/v1/home", 200), ("/nothing", 404), ("/api/nothing", 401), ("/api/v1/repos/none", 404)):
                 got, headers, _ = await phone.ask("GET", path) if path != "/api/nothing" else await Phone(server).ask("GET", path)
                 csp = headers.get("Content-Security-Policy", "")
-                check(got == status and csp == web.HEADERS["Content-Security-Policy"] and "'unsafe" not in csp.partition("style-src")[0]
+                frames = f"; frame-src http://{HOST}:{server._port}/page/ https://{HOST}:{server._port}/page/"
+                check(got == status and csp == web.HEADERS["Content-Security-Policy"] + frames and "'unsafe" not in csp.partition("style-src")[0]
                       and headers["X-Content-Type-Options"] == "nosniff" and headers["Referrer-Policy"] == "no-referrer"
                       and "Server" not in headers and not any(h.startswith("Access-Control") for h in headers)
                       and "Set-Cookie" not in headers, f"every answer has the safe headers: {path} {status}", (got, dict(headers)))
@@ -4615,7 +4806,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_whereabouts, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_search, test_live_page, test_starting, test_starting_anywhere, test_settings, test_settings_of_the_bot, test_schedules, test_projects, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_deploy_whenever, test_notices_here, test_who_came_in, test_held_question, test_headers, test_questions, test_nearly_full, test_suggested_reply, test_remarks, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_whereabouts, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_pages_out, test_what_the_app_may_frame, test_a_late_look_for_a_picture, test_older, test_search, test_live_page, test_starting, test_starting_anywhere, test_settings, test_settings_of_the_bot, test_schedules, test_projects, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_deploy_whenever, test_notices_here, test_who_came_in, test_held_question, test_headers, test_questions, test_nearly_full, test_suggested_reply, test_remarks, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
     test_events, test_around, test_nothing_new, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 
@@ -4648,6 +4839,7 @@ async def _serve(port: int, app_dir: Path, grow: bool, pushes: PushService) -> N
         with_files(s, t, inbox)
         with_older(s, t, inbox)
         with_answers(s, t)
+        with_pages(s, t)
         into_copy(inbox, t["old_start"])
         inbox.old_secs = 0.8
         access, source = Access(TMP / "serve.json"), s.source(2.0)
@@ -4670,6 +4862,8 @@ async def _serve(port: int, app_dir: Path, grow: bool, pushes: PushService) -> N
         print(f"A conversation that is nearly full: #/thread/{t['full']}", flush=True)
         print(f"A thread with pictures: #/thread/{t['pictures']}", flush=True)
         print(f"A thread with files: #/thread/{t['files']}", flush=True)
+        print(f"Threads with a page: #/thread/{t['page_designs']} (with a question), #/thread/{t['page_chart']} (with a picture) "
+              f"and #/thread/{t['page_report']} (without scripts)", flush=True)
         print(f"Threads with messages that wait: #/thread/{t['msg_two']} and #/thread/{t['msg_chain']}", flush=True)
         print(f"Threads from before the log: #/thread/{t['old_only']} and #/thread/{t['old_start']}", flush=True)
         print("Results: #/repo/magpie/live and #/repo/driftwood/live", flush=True)

@@ -202,6 +202,9 @@ class Messenger:
     async def send_files(self, *a, **kw):
         return self._new("[files]")
 
+    async def send_page(self, channel_id, page):
+        return self._new("[page]")
+
     async def close_conversation(self, channel_id, **kw):
         self.closed.append(channel_id)
         return True

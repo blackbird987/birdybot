@@ -1,5 +1,8 @@
 """Outbound image sharing — the [BOT_CMD: /image] directive.
 
+Reading the directive, the paths and telling what went wrong are shared with
+``bot/engine/pages.py``, which hands over a page.
+
 Inbound images already worked: a photo attached in Discord is saved to
 ``data/pending_images/`` and its path handed to the session. This module is the
 missing reverse direction — a turn can push a picture back into the thread
@@ -61,6 +64,18 @@ MAX_FILES_PER_MESSAGE = 10  # Discord's attachment cap per message
 MAX_IMAGES_PER_RESPONSE = 10
 _MAX_CAPTION_CHARS = 2000   # Discord's message content limit
 
+
+@dataclass(frozen=True)
+class Kind:
+    """What a directive may hand over: the names it takes and how big it may be."""
+    what: str
+    endings: frozenset[str]
+    max_bytes: int
+    wrong: str  # said before the ending that was there instead
+
+
+IMAGE = Kind("image", frozenset(IMAGE_EXTS), MAX_IMAGE_BYTES, "not a shareable image type")
+
 # Directive must own its whole line — same anchoring as the display collapser
 # in platform.formatting, so the set of directives that ACT is exactly the set
 # that renders as handled. A mid-sentence match is left alone.
@@ -76,15 +91,21 @@ def parse_image_directives(text: str) -> list[tuple[str, str | None]]:
     /image x.png]`` shorthand. Order of appearance is preserved; no cap is
     applied here (the caller reports what it drops).
     """
+    return [(path, kv.get("caption") or None) for path, kv in share_directives(text, _IMAGE_DIRECTIVE_RE)]
+
+
+def share_directives(text: str, pattern: re.Pattern[str]) -> list[tuple[str, dict[str, str]]]:
+    """``(raw_path, every key)`` of each directive ``pattern`` finds, its first
+    group being what stands behind the command."""
     if not text or "[BOT_CMD:" not in text:
         return []
-    out: list[tuple[str, str | None]] = []
-    # A /image written into another directive's tilde body (a /spawn brief)
-    # is the other session's to post.
+    out: list[tuple[str, dict[str, str]]] = []
+    # One written into another directive's tilde body (a /spawn brief) is the
+    # other session's to post.
     text = mask_tilde_bodies(text)
-    for m in _IMAGE_DIRECTIVE_RE.finditer(text):
+    for m in pattern.finditer(text):
         if is_quoted_example(text, m.start()):
-            log.debug("/image skipped: a quoted example")
+            log.debug("a directive skipped: a quoted example")
             continue
         args = m.group(1) or ""
         kv = directive_kv(args)
@@ -93,14 +114,13 @@ def parse_image_directives(text: str) -> list[tuple[str, str | None]]:
             # Bare form: everything that isn't a key=value pair is the path.
             raw_path = DIRECTIVE_KV_RE.sub("", args).strip().strip("\"'")
         if not raw_path:
-            log.warning("/image directive has no path: %r", args)
+            log.warning("a directive has no path: %r", args)
             continue
-        caption = kv.get("caption") or None
-        out.append((raw_path, caption))
+        out.append((raw_path, kv))
     return out
 
 
-def _allowed_roots(inst: "Instance", sandboxed: bool = False) -> list[Path]:
+def allowed_roots(inst: "Instance", sandboxed: bool = False) -> list[Path]:
     """Directories this run is allowed to publish a file from.
 
     Deliberately NOT the system temp dir. That was the first cut, and the test
@@ -135,6 +155,13 @@ def _allowed_roots(inst: "Instance", sandboxed: bool = False) -> list[Path]:
 def resolve_image(
     raw: str, inst: "Instance", *, sandboxed: bool = False,
 ) -> tuple[Path | None, str]:
+    """``resolve_file`` for a picture."""
+    return resolve_file(raw, inst, IMAGE, sandboxed=sandboxed)
+
+
+def resolve_file(
+    raw: str, inst: "Instance", kind: Kind, *, sandboxed: bool = False,
+) -> tuple[Path | None, str]:
     """Validate one directive path. Returns ``(path, reason_if_rejected)``.
 
     Relative paths resolve against the run's own working root — the worktree
@@ -168,7 +195,7 @@ def resolve_image(
             cand = Path(base) / rel
         if (
             not cand.is_file()
-            and cand.suffix.lower() in IMAGE_EXTS
+            and cand.suffix.lower() in kind.endings
             and not getattr(inst, "worktree_path", None)
             and not sandboxed
         ):
@@ -193,13 +220,13 @@ def resolve_image(
     except OSError:
         return None, "unreadable path"
 
-    roots = _allowed_roots(inst, sandboxed)
+    roots = allowed_roots(inst, sandboxed)
     if not any(_under(cand, r) for r in roots):
         if sandboxed:
             return None, "outside this session's working directory"
         return None, "outside this repo, the worktree, and the bot's data dir"
-    if cand.suffix.lower() not in IMAGE_EXTS:
-        return None, f"not a shareable image type ({cand.suffix or 'no extension'})"
+    if cand.suffix.lower() not in kind.endings:
+        return None, f"{kind.wrong} ({cand.suffix or 'no extension'})"
     if not cand.is_file():
         return None, missing
     try:
@@ -208,20 +235,27 @@ def resolve_image(
         return None, "file not readable"
     if size == 0:
         return None, "file is empty"
-    if size > MAX_IMAGE_BYTES:
-        return None, f"too large ({size / 1_000_000:.1f} MB, limit 8 MB)"
+    if size > kind.max_bytes:
+        return None, too_large(size, kind)
     return cand, ""
 
 
+def too_large(size: int, kind: Kind) -> str:
+    return f"too large ({size / 1_000_000:.1f} MB, limit {kind.max_bytes // 1_000_000} MB)"
+
+
 @dataclass(frozen=True)
-class ImageFailure:
-    """One image a turn asked to share that did not reach the thread.
+class Trouble:
+    """What the session has to hear about something it shared.
 
     ``path`` is what the turn wrote (so the session can find the file again),
-    ``reason`` is why it was not posted.
+    ``reason`` is what was wrong. ``arrived``: the user has it all the same, and
+    the reason is only something about it that is not as the session thinks.
     """
     path: str
     reason: str
+    what: str = IMAGE.what
+    arrived: bool = False
 
     @property
     def name(self) -> str:
@@ -232,7 +266,7 @@ class ImageFailure:
 class ImageDelivery:
     """What happened to a turn's /image directives."""
     sent: int = 0
-    failures: list[ImageFailure] = field(default_factory=list)
+    failures: list[Trouble] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -281,8 +315,13 @@ def pack_messages(items: Sequence[T]) -> list[list[T]]:
     return groups
 
 
-def failure_note(failures: list[ImageFailure]) -> str:
-    """The message that tells the session its images did not post.
+def things(troubles: Sequence[Trouble]) -> str:
+    """"images", "pages", or both."""
+    return " and ".join(f"{what}s" for what in dict.fromkeys(t.what for t in troubles))
+
+
+def trouble_note(troubles: Sequence[Trouble]) -> str:
+    """The message that tells the session what did not post, or not as it was.
 
     The turn has already ended by the time an upload fails, and its reply
     usually says the pictures are there. Without this the session never learns
@@ -291,22 +330,55 @@ def failure_note(failures: list[ImageFailure]) -> str:
     ``lifecycle.check_wake_request``, which re-invokes the session with it (or
     folds it into whatever already resumes the thread).
     """
-    lines = "\n".join(f"- `{f.path}`: {f.reason}" for f in failures)
-    return (
-        "SYSTEM NOTICE: these images from your previous reply did NOT reach "
-        "the user. The user only saw a short \"couldn't share\" line for each:\n"
-        f"{lines}\n"
-        "If your reply said they were shared, it was wrong. Fix what you can "
-        "and share those images again with [BOT_CMD: /image] directives in "
-        f"this reply: a file over {MAX_IMAGE_BYTES // 1_000_000} MB can be "
-        "shrunk or re-encoded (fewer frames, smaller dimensions, more "
-        "compression), a file outside the repo can be copied into it, and an "
-        f"image past the {MAX_IMAGES_PER_RESPONSE}-per-reply limit can simply "
-        "be sent now. The bot splits a reply's images across several messages "
-        "on its own, so do not hold any back for size. For an image that "
-        "cannot be fixed, tell the user plainly which one and why. Do not "
-        "redo any other work."
-    )
+    def lines(of: list[Trouble]) -> str:
+        return "\n".join(f"- `{t.path}`: {t.reason}" for t in of)
+
+    parts = []
+    if lost := [t for t in troubles if not t.arrived]:
+        what = things(lost)
+        kinds = {t.what for t in lost}
+        parts.append(
+            f"SYSTEM NOTICE: these {what} from your previous reply did NOT reach "
+            "the user. The user only saw a short \"couldn't share\" line for each:\n"
+            f"{lines(lost)}\n"
+            "If your reply said they were shared, it was wrong. Fix what you can "
+            f"and share those {what} again with "
+            + " and ".join(f"[BOT_CMD: /{kind}]" for kind in sorted(kinds))
+            + " directives in this reply. A file outside the repo can be copied into it.")
+        if IMAGE.what in kinds:
+            parts.append(
+                f"An image over {MAX_IMAGE_BYTES // 1_000_000} MB can be "
+                "shrunk or re-encoded (fewer frames, smaller dimensions, more "
+                f"compression), and an image past the {MAX_IMAGES_PER_RESPONSE}-per-reply "
+                "limit can simply be sent now. The bot splits a reply's images across "
+                "several messages on its own, so do not hold any back for size.")
+        if kinds - {IMAGE.what}:
+            parts.append("Pictures inside a page that is too large can be made smaller first.")
+        parts.append("For one that cannot be fixed, tell the user plainly which one and why.")
+    if there := [t for t in troubles if t.arrived]:
+        parts.append(
+            f"{ARRIVED_NOTE}, but the user does not see it the way you made it:\n{lines(there)}\n"
+            "If that matters, repair the page and share it once more. If it does not, leave it.")
+    return "\n\n".join(parts) + "\n\nDo not redo any other work."
+
+
+# In the prompt of a turn: this is the answer to such a note.
+ARRIVED_NOTE = "SYSTEM NOTICE: a page from your previous reply arrived"
+
+
+async def tell_troubles(ctx: "RequestContext", troubles: Sequence[Trouble]) -> None:
+    """Visible, quiet: without this the turn's prose promises a picture that
+    never shows up and the user has no idea why. The session is told separately,
+    by ``check_wake_request``."""
+    if not troubles:
+        return
+    try:
+        lines = "\n".join(
+            "-# " + ("about" if t.arrived else "couldn't share") + f" `{t.name}`: {t.reason}" for t in troubles
+        )
+        await ctx.messenger.send_text(ctx.channel_id, lines, silent=True)
+    except Exception:
+        log.debug("failed to post what was not shared", exc_info=True)
 
 
 async def deliver_images(
@@ -343,17 +415,17 @@ async def deliver_images(
         )
         if resolved is None:
             log.warning("/image refused %r — %s", raw, reason)
-            failures.append(ImageFailure(raw, reason))
+            failures.append(Trouble(raw, reason))
             continue
         try:
             size = resolved.stat().st_size
         except OSError:
-            failures.append(ImageFailure(raw, "file not readable"))
+            failures.append(Trouble(raw, "file not readable"))
             continue
         accepted.append(Upload(raw, str(resolved), size, caption))
 
     for raw, _caption in over_cap:
-        failures.append(ImageFailure(
+        failures.append(Trouble(
             raw,
             f"over the {MAX_IMAGES_PER_RESPONSE}-images-per-reply limit, "
             "not sent",
@@ -369,31 +441,20 @@ async def deliver_images(
         except Exception as exc:
             log.exception("/image: upload failed")
             reason = f"Discord upload failed ({type(exc).__name__})"
-            failures.extend(ImageFailure(u.raw, reason) for u in group)
+            failures.extend(Trouble(u.raw, reason) for u in group)
             continue
         if not ids:
             # The adapter returns no message id when the channel could not be
             # resolved: nothing was posted, and saying otherwise is the bug.
             log.warning("/image: upload to %s returned no message", ctx.channel_id)
             failures.extend(
-                ImageFailure(u.raw, "Discord upload posted nothing") for u in group
+                Trouble(u.raw, "Discord upload posted nothing") for u in group
             )
             continue
         outcome.sent += len(group)
         log.info("/image: delivered %d image(s) to %s", len(group), ctx.channel_id)
 
-    if failures:
-        # Visible, quiet: without this the turn's prose promises a picture that
-        # never shows up and the user has no idea why. The session is told
-        # separately, by check_wake_request.
-        try:
-            lines = "\n".join(
-                f"-# couldn't share `{f.name}`: {f.reason}" for f in failures
-            )
-            await ctx.messenger.send_text(ctx.channel_id, lines, silent=True)
-        except Exception:
-            log.debug("/image — failed to post refusal notice", exc_info=True)
-
+    await tell_troubles(ctx, failures)
     return outcome
 
 
@@ -432,7 +493,7 @@ def _find_in_other_worktrees(rel: Path, inst: "Instance") -> Path | None:
     if r.returncode != 0:
         return None
 
-    roots = _allowed_roots(inst)
+    roots = allowed_roots(inst)
     best: Path | None = None
     best_mtime = -1.0
     for line in (r.stdout or "").splitlines():

@@ -12,6 +12,7 @@ from bot.platform.modes import cap_mode
 
 if TYPE_CHECKING:
     from bot.claude.runner import ClaudeRunner
+    from bot.store.file_store import Kept
     from bot.store.state import StateStore
 
 log = logging.getLogger(__name__)
@@ -69,6 +70,19 @@ class CardSpec:
         if self.footer:
             parts.append(self.footer)
         return "\n\n".join(parts)
+
+
+@dataclass(frozen=True)
+class PageSpec:
+    """A page a session made (bot/engine/pages.py). The page itself is the bot's
+    own copy and nothing else: a messenger says that it is there, and never gets
+    to see what is in it."""
+    title: str
+    name: str
+    size: int
+    copy: Kept
+    scripts: bool = False
+    picture_path: str | None = None
 
 
 @dataclass
@@ -204,6 +218,11 @@ class Messenger(Protocol):
             ))
             caption = None  # caption belongs to the first message only
         return out
+
+    async def send_page(self, channel_id: str, page: PageSpec) -> str:
+        """Say that there is a page to open in the app, with its picture if it
+        has one. Returns message_id as string."""
+        ...
 
     def markdown_to_markup(self, md: str) -> str:
         """Convert markdown to platform markup."""

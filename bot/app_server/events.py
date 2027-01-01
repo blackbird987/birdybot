@@ -132,6 +132,8 @@ class FileRef:
     # The messages in Discord it is in, together with the others of its event.
     message_ids: tuple[str, ...]
     on_a_card: bool
+    # Of a page: whether the bot said, when it was sent, that its scripts may run.
+    scripts: bool = False
 
 
 def _json(text: str) -> dict:
@@ -200,7 +202,8 @@ def _pictures(kind: str, facts: dict, message_id: str | None) -> list[dict]:
 def _files(facts: dict, shown: list[dict], message_id: str | None) -> list[dict]:
     """``FileInfo`` for each file the bot sent. ``open`` says what the app can do
     with one: nothing for a picture, which is shown, and nothing for one that never
-    got to Discord and has no copy either."""
+    got to Discord and has no copy either. That something is a page is said by the
+    copy the bot made of it, and never by its name or by what the log says it is."""
     files = [f for f in facts["files"] if isinstance(f, dict)]
     copies = _copies(facts, len(files), "copies")
     seen = {p["at"] for p in shown}
@@ -208,8 +211,12 @@ def _files(facts: dict, shown: list[dict], message_id: str | None) -> list[dict]
     for at, file in enumerate(files):
         name = file_name(file.get("name") or "")
         copy = copies.get(at)
-        info = {k: v for k, v in file.items() if k != "open"} | {"name": name}
-        if at not in seen and (copy or message_id):
+        info = {k: v for k, v in file.items() if k not in ("open", "scripts")} | {"name": name}
+        if (copy or {}).get("kind") == "page":
+            # One that did not get out is not there either: its copy was dropped.
+            if facts.get("delivered") is not False:
+                info["open"] = "page"
+        elif at not in seen and (copy or message_id):
             reads = PurePosixPath(name.lower()).suffix in _READ_ENDINGS and (copy or {}).get("kind") != "bin"
             info["open"] = "text" if reads else "save"
         found.append(info)
@@ -350,6 +357,11 @@ class EventReader:
         """The same for a file the bot sent that is no picture."""
         return self._ref(thread_id, event_id, at, "copies")
 
+    def page_made(self, thread_id: str, event_id: int, at: int) -> FileRef | None:
+        """The same for a page a session made. Nobody else has it, so there is only
+        the one copy."""
+        return self._ref(thread_id, event_id, at, "page")
+
     def _ref(self, thread_id: str, event_id: int, at: int, of: str) -> FileRef | None:
         with self._open() as conn:
             row = conn.execute("SELECT ts, kind, message_id, data FROM events WHERE id = ? AND thread_id = ?",
@@ -363,9 +375,14 @@ class EventReader:
             there = any(p["at"] == at for p in shown)
         else:
             files = _files(facts, shown, message_id) if kind == "file" and isinstance(facts.get("files"), list) else []
-            there = at < len(files) and "open" in files[at]
+            opens = files[at].get("open") if at < len(files) else None
+            there = opens == "page" if of == "page" else opens in ("text", "save")
         if not there:
             return None
+        if of == "page":
+            own = _copies(facts, at + 1, "copies")[at].get("id")
+            told = [f for f in facts["files"] if isinstance(f, dict)][at]
+            return FileRef(event_id, at, ts, (str(own),), (), False, told.get("scripts") is True)
         copy = _copies(facts, at + 1, of).get(at, {})
         sent = facts.get("message_ids")
         ids = [str(id_) for id_ in sent] if isinstance(sent, list) else []

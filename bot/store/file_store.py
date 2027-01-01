@@ -13,16 +13,20 @@ Rules that must hold:
 - The name on the disk says what the bot saw in the file and nothing else. What
   the file is called stays in the event.
 - Only what the bot sent. What the owner sent along is not copied here.
+- A page a session made is the one thing here that is nowhere else: Discord never
+  had it. So it is never too old, only too much, and it is a page because it was
+  handed over as one (``MadePage``), never because of its bytes or its name.
 """
 
 from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import os
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
@@ -33,15 +37,25 @@ from bot.textfile import SNIFF_BYTES, looks_text
 
 log = logging.getLogger(__name__)
 
-# Text to read, or bytes that are only good for keeping.
-Kind = Literal["txt", "bin"]
-KINDS: tuple[Kind, ...] = ("txt", "bin")
+# Text to read, bytes that are only good for keeping, or a page to open.
+Kind = Literal["txt", "bin", "page"]
+KINDS: tuple[Kind, ...] = ("txt", "bin", "page")
 
 # Above what Discord takes from the bot, and above the end of a text that was cut.
 MAX_BYTES = 27_000_000
 KEEP_DAYS = 90
 # A guard and not a plan: what comes in is some megabytes a day.
 MAX_TOTAL = 2_000_000_000
+# Of the pages, which do not count for the one above.
+MAX_PAGES = 1_000_000_000
+# A page can be 5 MB, and the filter needs a second for that.
+PAGE_COPY_SECS = 10.0
+
+
+@dataclass(frozen=True)
+class MadePage:
+    """What a session handed over as a page. Who made this looked at it already."""
+    html: bytes
 
 
 @dataclass(frozen=True)
@@ -49,6 +63,8 @@ class Kept:
     """What the event log gets to know about a copy."""
     id: str
     kind: Kind
+    # The filter took something out. For who sent it, and not for the log.
+    hid: bool = False
 
     def data(self, at: int) -> dict:
         """``at`` is the place of the file in its event."""
@@ -58,7 +74,11 @@ class Kept:
 class FileStore(Copies[Kept]):
     _NAME = "Files"
 
-    def _make(self, source: Path | bytes) -> Kept | None:
+    def _make(self, source: Path | bytes | MadePage) -> Kept | None:
+        if isinstance(source, MadePage):
+            html = without_keys(source.html)
+            kept = self.keep(html, kind="page")
+            return kept and replace(kept, hid=html != source.html)
         data, kind = (source, None) if isinstance(source, bytes) else _read(source)
         # A picture is for the other store.
         return self.keep(data, kind=kind) if data is not None and kind_of(data[:64]) is None else None
@@ -84,14 +104,19 @@ class FileStore(Copies[Kept]):
 
     def sweep(self, now: float | None = None) -> None:
         """Take away what is old. When there is too much all the same, the oldest
-        go first. After that Discord still has them, and is asked."""
+        go first. After that Discord still has them, and is asked. Not for a page:
+        those go only when there is too much of them."""
         now = time.time() if now is None else now
         files = self._oldest_first(now)
+        self._tidy([f for f in files if f[2].suffix != ".page"], now, KEEP_DAYS * DAY, MAX_TOTAL)
+        self._tidy([f for f in files if f[2].suffix == ".page"], now, math.inf, MAX_PAGES)
+
+    def _tidy(self, files: list[tuple[float, int, Path]], now: float, oldest: float, most: int) -> None:
         total = sum(size for _, size, _ in files)
         for ts, size, file in files:
             if self._stopping.is_set() or now - ts < DAY:
                 break
-            if now - ts > KEEP_DAYS * DAY or total > MAX_TOTAL:
+            if now - ts > oldest or total > most:
                 file.unlink(missing_ok=True)
                 total -= size
 
@@ -102,7 +127,7 @@ def kind_of_file(data: bytes) -> Kind:
 
 
 def to_show(data: bytes, kind: Kind) -> bytes:
-    return without_keys(data) if kind == "txt" else data
+    return data if kind == "bin" else without_keys(data)
 
 
 def _read(path: Path) -> tuple[bytes | None, Kind | None]:
@@ -154,3 +179,14 @@ async def copies(sources: Sequence[tuple[int, Path | bytes]]) -> list[dict]:
         return []
     kept = await _store.copy([source for _, source in sources])
     return [one.data(at) for (at, _), one in zip(sources, kept, strict=True) if one]
+
+
+async def keep_page(html: bytes) -> Kept | None:
+    """The copy of a page, before anybody hears of it: without one there is no page."""
+    return (await _store.copy([MadePage(html)], secs=PAGE_COPY_SECS))[0] if _store is not None else None
+
+
+async def drop(kept: Kept) -> None:
+    """For a page whose message was not sent, so that no event names it."""
+    if _store is not None:
+        await _store.drop_soon([kept.id])

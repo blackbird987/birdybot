@@ -16,7 +16,7 @@ from bot.app_server.capture import Desk
 from bot.app_server.events import FileRef
 from bot.app_server.offers import ItemAction
 from bot.pictures import Kind
-from bot.store.older_store import Stored
+from bot.store.older_store import Along, Stored
 
 SENT = "sent"  # it is in the session's hands, and a repeat starts nothing
 HELD = "held"  # it may hold a secret: the owner settles that, here or in Discord
@@ -425,6 +425,11 @@ class Inbox(Protocol):
         called at every message and ends the work by raising. ``as_kept`` leaves out
         the filter as it is today: only to look whether the filtered text is worth
         making, and never to show or to say anything about."""
+
+    def old_whole(self, kept: Along, first: int, last: int, sent: Mapping[str, str]) -> Sequence[Stored] | None:
+        """The part of these that says what the messages from ``first`` to ``last`` are,
+        for ``old_said``: an old answer is only known as one by what stands before it.
+        None when that takes more of them. In any thread, like ``old_said``."""
 
     async def older_picture(self, thread_id: str, message_id: str, at: int) -> bytes | None:
         """The picture in this place of an old message, like ``picture``."""

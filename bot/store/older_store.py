@@ -391,19 +391,43 @@ def threads() -> dict[int, Thread] | None:
     return found
 
 
-def some(thread_id: int, ids: Sequence[int]) -> Batch | None:
-    """These messages as they are now, oldest first. None when one of them is not
-    there, or not any more."""
+@dataclass(frozen=True)
+class Along:
+    """Some messages with what stands between and next to them, oldest first."""
+    me: int
+    messages: list[Stored]
+    # Whether the copy has more before these, and after them.
+    above: bool
+    below: bool
+
+
+def along(thread_id: int, ids: Sequence[int], side: int) -> Along | None:
+    """These messages as they are now, everything between them, and so many more on
+    both sides. Without what was purged. None when one of them is not there, or not
+    any more."""
     found = None
     with _asked() as conn:
         if conn is None:
             return None
+        row = conn.execute(f"SELECT {_THREAD} FROM threads WHERE id = ?", (thread_id,)).fetchone()
         me = read_me(conn)
-        rows = conn.execute(
-            f"SELECT id, body FROM messages WHERE thread_id = ? AND NOT purged AND id IN ({','.join('?' * len(ids))})"
-            " ORDER BY id", (thread_id, *ids)).fetchall()
-        if me is not None and len(rows) == len(ids):
-            found = Batch(me, [Stored(id_, json.loads(body)) for id_, body in rows])
+        if row is None or me is None or not ids:
+            return None
+        thread = Thread(*row)
+        # Above that there can be a hole yet, as in ``batch``.
+        end = thread.covered if thread.covered is not None and thread.state != GONE else 2**63 - 1
+
+        def read(which: str, *values: int) -> list[tuple[int, str]]:
+            return conn.execute("SELECT id, body FROM messages WHERE thread_id = ? AND NOT purged AND id < ? AND " + which,
+                                (thread_id, end, *values)).fetchall()
+
+        here = read("id BETWEEN ? AND ? ORDER BY id", ids[0], ids[-1])
+        if not {row[0] for row in here}.issuperset(ids):
+            return None
+        before = read("id < ? ORDER BY id DESC LIMIT ?", ids[0], side + 1)
+        after = read("id > ? ORDER BY id LIMIT ?", ids[-1], side + 1)
+        found = Along(me, [Stored(id_, json.loads(body)) for id_, body in before[:side][::-1] + here + after[:side]],
+                      len(before) > side, len(after) > side)
     return found
 
 

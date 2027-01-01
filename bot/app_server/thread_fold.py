@@ -124,7 +124,8 @@ class ThreadFold:
         elif kind == "file":
             files = facts.get("files")
             new.kind = "files"
-            new.parts = [body, *(file_name(f.get("name") or "") for f in (files if isinstance(files, list) else [])
+            # A page goes by its title, as it stands on its card.
+            new.parts = [body, *(str(f.get("title") or "") or file_name(f.get("name") or "") for f in (files if isinstance(files, list) else [])
                                  if isinstance(f, dict))]
         elif kind == "progress":
             return self._progress(event, ts, message_id, instance)

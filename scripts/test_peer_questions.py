@@ -40,6 +40,7 @@ from bot.discord import interactions, peer_link, peer_turns  # noqa: E402
 from bot.engine import lifecycle, peer_questions as pq  # noqa: E402
 from bot.engine.directives import ask_machine  # noqa: E402
 from bot.engine import images as images_mod  # noqa: E402
+from bot.engine import pages as pages_mod  # noqa: E402
 from bot.engine.directives import dispatch as dispatch_mod  # noqa: E402
 from bot.platform.base import MessageHandle, RequestContext  # noqa: E402
 from bot.store import history as history_mod  # noqa: E402
@@ -1529,9 +1530,10 @@ def section_run_instance_paths() -> None:
                                                  "check_wake_request", "notify_parent")}
     saved = {name: getattr(lifecycle, name) for name in patched}
     saved_execute = dispatch_mod._execute_bot_commands
-    saved_images = images_mod.deliver_images
+    saved_images, saved_pages = images_mod.deliver_images, pages_mod.deliver_pages
     dispatch_mod._execute_bot_commands = counted("directives")
     images_mod.deliver_images = counted("images")
+    pages_mod.deliver_pages = counted("pages")
     for name, value in patched.items():
         setattr(lifecycle, name, value)
     try:
@@ -1573,6 +1575,7 @@ def section_run_instance_paths() -> None:
         history_mod.HISTORY_FILE = saved_history
         dispatch_mod._execute_bot_commands = saved_execute
         images_mod.deliver_images = saved_images
+        pages_mod.deliver_pages = saved_pages
         for name, value in saved.items():
             setattr(lifecycle, name, value)
 
