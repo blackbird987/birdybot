@@ -135,11 +135,12 @@ the bot sent: `at`, `id`, and `kind` (`txt` or `bin`).
 
 `late: true` on a send or an `inbound` means that Discord was away, and `owed` has the pieces
 as they would have gone out: content, or the card. It is delivered as far as the app is
-concerned and not a failure, so it never goes with `delivered: false`. A purge takes `owed`
+concerned and not a failure. It goes along with `delivered: false`, because that is what an
+older version knows, so whoever reads the two looks at `late` first. A purge takes `owed`
 away and keeps `late`, so nothing of that event is made up afterwards.
 
 `data.message_ids` is there when more than one message carried the event.
-`delivered: false` on a send means it raised or came back without an id. On an
+`delivered: false` on a send means it raised or came back without an id, unless it is `late`. On an
 `edit`, `delete`, `buttons_removed` or `closed` it means Discord refused, so the
 message or thread is as it was. An `expand` or `collapse` is several messages,
 and there it means one of them failed: `unchanged: true` says it was the edit of

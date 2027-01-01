@@ -533,7 +533,7 @@ def remove_hold_marker(hold_msg_id: str, *, hold: str = "") -> None:
             data = _read_unlocked()
         except VaultUnavailable:
             return
-        kept = [m for m in data["hold_markers"] 
+        kept = [m for m in data["hold_markers"]
                 if m.get("hold_msg_id") != hold_msg_id or m.get("hold", "") != hold]
         if len(kept) != len(data["hold_markers"]):
             data["hold_markers"] = kept

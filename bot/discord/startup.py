@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Coroutine
+from collections.abc import Awaitable, Callable, Coroutine
 
 import discord
 
@@ -27,6 +27,18 @@ _READY_RETRY_SECS = 30
 _CLEANUP_SECS = 120.0
 _BEAT_SECS = 5.0
 _BEAT_POLL_SECS = 0.05
+
+
+async def _once_there(what: str, work: Callable[[], Awaitable[object]]) -> None:
+    """Does *work* when Discord is there, and from the top when it goes away halfway."""
+    while True:
+        await reach.wait_there()
+        try:
+            await work()
+            return
+        except reach.DiscordAway:
+            log.info("%s: Discord went away, again when it is back", what)
+            await asyncio.sleep(_READY_RETRY_SECS)
 
 
 class StartupMixin:
@@ -280,29 +292,15 @@ class StartupMixin:
         """Tell Discord which slash commands there are."""
         guild = discord.Object(id=self._guild_id)
         self.tree.copy_global_to(guild=guild)
-        while True:
-            await reach.wait_there()
-            try:
-                await self.tree.sync(guild=guild)
-            except reach.DiscordAway:
-                await asyncio.sleep(_READY_RETRY_SECS)
-            except Exception:
-                log.exception("The slash commands could not be synced")
-                return
-            else:
-                log.info("Synced slash commands to guild %s", self._guild_id)
-                return
+        try:
+            await _once_there("The slash commands", lambda: self.tree.sync(guild=guild))
+            log.info("Synced slash commands to guild %s", self._guild_id)
+        except Exception:
+            log.exception("The slash commands could not be synced")
 
     async def _cleanup_lobby_when_there(self) -> None:
         """Tidy The Ark, again from the top when Discord goes away halfway."""
-        while True:
-            await reach.wait_there()
-            try:
-                await self._cleanup_lobby()
-                return
-            except reach.DiscordAway:
-                log.info("Lobby cleanup: Discord went away, again when it is back")
-                await asyncio.sleep(_READY_RETRY_SECS)
+        await _once_there("Tidying The Ark", self._cleanup_lobby)
 
     async def _follow_pinned_threads(self) -> None:
         try:

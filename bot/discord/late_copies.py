@@ -31,7 +31,6 @@ from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
-from urllib.parse import quote
 
 import discord
 
@@ -108,14 +107,8 @@ class _Read:
 
 # --- the log, on a worker thread ---
 
-def _connect() -> sqlite3.Connection:
-    conn = sqlite3.connect(f"file:{quote(str(config.EVENT_LOG_FILE))}?mode=ro", uri=True, timeout=5,
-                           isolation_level=None)
-    conn.row_factory = sqlite3.Row
-    return conn
-
-
 def _facts(row: sqlite3.Row) -> dict:
+    """One event that can't be read owes nothing, and the others go on."""
     try:
         found = json.loads(row["data"] or "{}")
     except ValueError:
@@ -143,7 +136,7 @@ def _first_after(conn: sqlite3.Connection, moment: float) -> int:
 def _read_log(after: int | None) -> _Read:
     """What was written down after event ``after``, or in the last weeks."""
     found = _Read(whole=event_log.settled(_LOG_SECS))
-    with closing(_connect()) as conn:
+    with closing(event_log.read_only(config.EVENT_LOG_FILE)) as conn:
         conn.execute("BEGIN")  # one moment for all of it
         if after is None:
             after = _first_after(conn, time.time() - LOOK_BACK_SECS) - 1
@@ -178,7 +171,7 @@ def _known_ids(thread: str, since: float) -> set[str]:
     """The messages in a thread that belong to an event already."""
     event_log.settled(_LOG_SECS)
     known: set[str] = set()
-    with closing(_connect()) as conn:
+    with closing(event_log.read_only(config.EVENT_LOG_FILE)) as conn:
         for row in conn.execute("SELECT message_id, data FROM events WHERE thread_id = ? AND ts >= ?",
                                 (thread, since)):
             known.update(_strings([row["message_id"], *_strings(_facts(row).get("message_ids"))]))

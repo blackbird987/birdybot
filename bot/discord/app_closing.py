@@ -187,6 +187,7 @@ class AppClosing(AppMarks):
                     if not self._discord_there():
                         continue
                 # Only now, so a restart in between closes it once more and not never.
+                self._refused.pop((client_id, tid), None)
                 record["left"] = [other for other in record["left"] if other != tid]
                 owner_marks.put_closing(store, client_id, dict(record))
             if not record["left"]:

@@ -145,6 +145,27 @@ async def away_and_back() -> None:
         check(changes == [False, True] * 3, "who listens is told once each time", changes)
 
 
+async def away_again_soon_after() -> None:
+    """Back by the login, while the probe of that outage is in its longest pause."""
+    pauses, reach.PROBE_PAUSES = reach.PROBE_PAUSES, (0.3, 60.0)
+    try:
+        async with world() as (server, bot):
+            await server.away("503", gateway=False)
+            await post(bot, "lost")
+            check(not reach.there(), "away")
+            await asyncio.sleep(1)      # past the short pause and into the long one
+            server.mode = "ok"
+            reach.logged_in(True)
+            check((await post(bot, "back"))[0] == "sent", "back by another road")
+            server.mode = "503"
+            await post(bot, "lost again")
+            check(not reach.there(), "away again")
+            server.mode = "ok"
+            check(await until(reach.there, 5), "and seen soon, not after the old pause")
+    finally:
+        reach.PROBE_PAUSES = pauses
+
+
 async def no_answer() -> None:
     async with world() as (server, bot):
         waiting = [asyncio.create_task(post(bot, "hangs")) for _ in range(2)]
@@ -245,7 +266,7 @@ async def stopping_does_not_wait() -> None:
             connection.FIRST_PAUSE_SECS = before
 
 
-TESTS = [one_bad_answer_is_no_outage, away_and_back, no_answer, a_wait_discord_asks_for, before_the_login,
+TESTS = [one_bad_answer_is_no_outage, away_and_back, away_again_soon_after, no_answer, a_wait_discord_asks_for, before_the_login,
          it_goes_on_trying, what_trying_cannot_help, stopping_does_not_wait]
 
 

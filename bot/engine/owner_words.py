@@ -23,7 +23,6 @@ from collections.abc import Awaitable, Callable
 from contextlib import closing
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
-from urllib.parse import quote
 
 from bot import config
 from bot.platform.recording import may_send
@@ -37,7 +36,6 @@ LISTENING = "listening"
 CLOCK_MARGIN_SECS = 60.0
 # For what the log still has to write, and for the gateway's answer.
 SETTLE_SECS = 5.0
-_TIMEOUT_SECS = 5.0
 _DISCORD_EPOCH_MS = 1420070400000
 # Stands in the input of a reader that may go on with less than everything.
 INCOMPLETE = "Discord could not be asked, so some of the owner's messages may be missing here."
@@ -121,14 +119,8 @@ async def _proven(thread_id: str) -> bool:
     return _ear.connected and _ear.since == since and thread_id not in _ear.open
 
 
-def _connect() -> sqlite3.Connection:
-    conn = sqlite3.connect(f"file:{quote(str(config.EVENT_LOG_FILE))}?mode=ro", uri=True,
-                           timeout=_TIMEOUT_SECS, isolation_level=None)
-    conn.row_factory = sqlite3.Row
-    return conn
-
-
 def _facts(row: sqlite3.Row) -> dict:
+    """Raises on an event that can't be read: then nothing is proven."""
     found = json.loads(row["data"] or "{}")
     return found if isinstance(found, dict) else {}
 
@@ -188,7 +180,7 @@ def _theirs(rows: list[sqlite3.Row]) -> list[str]:
 
 
 def _read(thread_id: str, *, must_be_complete: bool) -> Words | None:
-    with closing(_connect()) as conn:
+    with closing(event_log.read_only(config.EVENT_LOG_FILE)) as conn:
         conn.execute("BEGIN")
         complete = _complete(conn, thread_id) and not _purged(conn, thread_id)
         if must_be_complete and not complete:
@@ -246,7 +238,7 @@ async def read_some(messenger: Any, channel_id: str) -> Words | None:
 # --- The last exchange, for a briefing when Discord can't be asked ---------------
 
 def _turns(thread_id: str, limit: int) -> tuple[list[tuple[str, str]], bool]:
-    with closing(_connect()) as conn:
+    with closing(event_log.read_only(config.EVENT_LOG_FILE)) as conn:
         conn.execute("BEGIN")
         rows = conn.execute(
             "SELECT id, kind, actor, message_id, body, data FROM events WHERE thread_id = ?"

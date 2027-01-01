@@ -204,10 +204,13 @@ class Reach:
         return self._asking
 
     async def _ask(self) -> bool:
-        answers = await self._probe()
-        if answers != self._answers:
+        answers, before = await self._probe(), self._answers
+        if answers != before:
             self._set_answers(answers)
-        if not answers and (self._watch is None or self._watch.done()):
+        if not answers and (before or self._watch is None or self._watch.done()):
+            # One that is left of an earlier outage may be in its longest pause.
+            if self._watch:
+                self._watch.cancel()
             self._watch = asyncio.get_running_loop().create_task(self._keep_asking())
         return answers
 
@@ -331,4 +334,3 @@ def past_the_gate():
         yield
     finally:
         _past.reset(token)
-

@@ -475,8 +475,6 @@ class Discord:
             case ["messages", mid, *more]:
                 found = next((m for m in self.messages.get(cid, []) if m["id"] == mid), None)
                 if found is None:
-                    if mid == cid:          # a forum post's first message
-                        return self._gone(10008, 404, "Unknown Message")
                     return self._gone(10008, 404, "Unknown Message")
                 if more:
                     return web.Response(status=204)

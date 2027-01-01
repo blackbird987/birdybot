@@ -38,6 +38,7 @@ from collections.abc import Iterator
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from bot.platform.redact import redact_secrets
 
@@ -181,6 +182,14 @@ def _open(path: Path) -> sqlite3.Connection:
     except BaseException:
         conn.close()
         raise
+    return conn
+
+
+def read_only(path: str | os.PathLike) -> sqlite3.Connection:
+    """A connection of the caller's own, for a worker thread, that cannot write."""
+    conn = sqlite3.connect(f"file:{quote(str(path))}?mode=ro", uri=True,
+                           timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None)
+    conn.row_factory = sqlite3.Row
     return conn
 
 
